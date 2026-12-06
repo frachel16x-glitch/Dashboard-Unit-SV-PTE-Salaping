@@ -645,33 +645,6 @@ function DashboardApp() {
     }
   };
 
-  const handleGoogleSignIn = async () => {
-    if (!supabase) return;
-    setAuthLoading(true);
-    setAuthLoadingMode('google');
-    setAuthError(null);
-    try {
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: window.location.origin,
-          queryParams: {
-            prompt: 'select_account',
-          },
-        },
-      });
-      if (error) {
-        setAuthError(formatSupabaseAuthError(error));
-        setAuthLoading(false);
-        setAuthLoadingMode(null);
-      }
-    } catch (err) {
-      setAuthError(formatSupabaseAuthError(err));
-      setAuthLoading(false);
-      setAuthLoadingMode(null);
-    }
-  };
-
   const handleSignOut = async () => {
     if (!supabase) return;
     await supabase.auth.signOut();
@@ -799,7 +772,6 @@ function DashboardApp() {
         onPasswordResetRequest={handlePasswordResetRequest}
         onUpdateRecoveryPassword={handleUpdateRecoveryPassword}
         onCancelRecovery={handleCancelRecovery}
-        onGoogleSignIn={handleGoogleSignIn}
         onClearError={() => setAuthError(null)}
       />
     );

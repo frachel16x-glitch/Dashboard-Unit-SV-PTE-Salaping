@@ -34,7 +34,6 @@ export type AuthLoadingMode =
   | 'signup'
   | 'reset'
   | 'recovery'
-  | 'google'
   | null;
 
 interface LoginScreenProps {
@@ -56,7 +55,6 @@ interface LoginScreenProps {
   onPasswordResetRequest: (email: string) => Promise<boolean>;
   onUpdateRecoveryPassword: (newPassword: string) => Promise<boolean>;
   onCancelRecovery: () => void;
-  onGoogleSignIn: () => void;
   onClearError: () => void;
 }
 
@@ -102,7 +100,6 @@ export function LoginScreen({
   onPasswordResetRequest,
   onUpdateRecoveryPassword,
   onCancelRecovery,
-  onGoogleSignIn,
   onClearError,
 }: LoginScreenProps) {
   const [authView, setAuthView] = useState<'signin' | 'signup' | 'forgot'>('signin');
@@ -865,49 +862,6 @@ export function LoginScreen({
                         </span>
                       </motion.button>
                     </form>
-                  )}
-
-                  {!passwordRecoveryMode && authView !== 'forgot' && (
-                    <div className="space-y-2.5 pt-1">
-                      <div className="relative flex items-center">
-                        <div className="flex-1 border-t border-slate-200/80 dark:border-slate-700/70" />
-                        <span className="px-2.5 text-[11px] text-slate-500 dark:text-slate-400">
-                          atau
-                        </span>
-                        <div className="flex-1 border-t border-slate-200/80 dark:border-slate-700/70" />
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={onGoogleSignIn}
-                        disabled={loading}
-                        className="glass-control w-full min-h-[42px] py-2 px-3 inline-flex items-center justify-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white bg-white/80 dark:bg-slate-800/60 hover:bg-slate-100/90 dark:hover:bg-slate-800 border border-slate-200/90 dark:border-slate-700/70 rounded-lg transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-                      >
-                        <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                          <path
-                            fill="#4285F4"
-                            d="M23.49 12.27c0-.79-.07-1.55-.2-2.27H12v4.3h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.64Z"
-                          />
-                          <path
-                            fill="#34A853"
-                            d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24Z"
-                          />
-                          <path
-                            fill="#FBBC05"
-                            d="M5.28 14.29A7.19 7.19 0 0 1 4.9 12c0-.79.14-1.57.38-2.29v-3.1H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.39l4-3.1Z"
-                          />
-                          <path
-                            fill="#EA4335"
-                            d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.61l4 3.1C6.23 6.87 8.88 4.76 12 4.76Z"
-                          />
-                        </svg>
-                        <span>
-                          {loading && loadingMode === 'google'
-                            ? 'Mengalihkan ke Google...'
-                            : 'Teruskan dengan Google (Pilihan)'}
-                        </span>
-                      </button>
-                    </div>
                   )}
                 </>
               )}
