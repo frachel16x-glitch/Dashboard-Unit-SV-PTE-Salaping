@@ -63,9 +63,12 @@ import {
 import {
   auth,
   db,
+  delimaProvider,
+  formatFirebaseAuthError,
   googleProvider,
   handleFirestoreError,
   OperationType,
+  type AuthErrorDetail,
 } from './lib/firebase';
 import {
   batchImportMurid,
@@ -74,7 +77,10 @@ import {
   updateRecord,
 } from './services/panitiaService';
 import {
-  BOOTSTRAP_ADMIN_EMAIL,
+  DELIMA_DOMAIN,
+  isAllowedPortalEmail,
+  isBootstrapAdminEmail,
+  normalizeEmail,
   SCHOOL_CODE,
   type AktivitiLogRecord,
   type DomainCollectionName,
@@ -107,7 +113,8 @@ function DashboardApp() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
+  const [authLoadingMode, setAuthLoadingMode] = useState<'delima' | 'admin' | null>(null);
+  const [authError, setAuthError] = useState<AuthErrorDetail | null>(null);
   const [asyncError, setAsyncError] = useState<Error | null>(null);
 
   const [activeModule, setActiveModule] = useState<ModuleId>('ringkasan');
@@ -195,26 +202,60 @@ function DashboardApp() {
         unsubProfile = undefined;
       }
 
-      setCurrentUser(user);
-
       if (!user) {
+        setCurrentUser(null);
         setUserProfile(null);
         setAuthReady(true);
         setDataLoading(false);
         return;
       }
 
+      // Sahkan e-mel dan kuat kuasakan polisi akaun DELIMa (@moe-dl.edu.my) sebelum akses Firestore
+      if (!user.emailVerified) {
+        setCurrentUser(null);
+        setUserProfile(null);
+        setAuthReady(true);
+        setDataLoading(false);
+        setAuthError({
+          title: 'E-mel Akaun Belum Disahkan',
+          message: `Akaun "${user.email || 'tidak diketahui'}" belum mempunyai pengesahan e-mel daripada Google.`,
+          hint: `Sila log masuk menggunakan akaun rasmi DELIMa (@${DELIMA_DOMAIN}) yang aktif.`,
+          code: 'policy/email-unverified',
+        });
+        await signOut(auth).catch(() => undefined);
+        return;
+      }
+
+      if (!isAllowedPortalEmail(user.email)) {
+        const rejectedEmail = user.email || 'tidak diketahui';
+        setCurrentUser(null);
+        setUserProfile(null);
+        setAuthReady(true);
+        setDataLoading(false);
+        setAuthError({
+          title: 'Akses Terhad kepada Akaun DELIMa',
+          message: `E-mel "${rejectedEmail}" tidak dibenarkan log masuk secara terus ke portal ini.`,
+          hint: `Sila gunakan e-mel rasmi DELIMa KPM yang berakhir dengan @${DELIMA_DOMAIN} (contoh: g-12345678@${DELIMA_DOMAIN}).`,
+          code: 'policy/delima-only',
+        });
+        await signOut(auth).catch(() => undefined);
+        return;
+      }
+
+      setAuthError(null);
+      setCurrentUser(user);
+
       const userRef = doc(db, 'users', user.uid);
       try {
         const snap = await getDoc(userRef);
         if (!snap.exists()) {
           const isBootstrapAdmin =
-            user.email === BOOTSTRAP_ADMIN_EMAIL && user.emailVerified;
+            isBootstrapAdminEmail(user.email) && user.emailVerified;
           const initialRole: UserRole = isBootstrapAdmin ? 'admin' : 'lihat';
           await setDoc(userRef, {
             uid: user.uid,
             displayName: (user.displayName || user.email || 'Pengguna PSV').slice(0, 120),
-            email: (user.email || '').slice(0, 200),
+            email: normalizeEmail(user.email).slice(0, 200),
             ...(user.photoURL ? { photoURL: user.photoURL.slice(0, 500) } : {}),
             role: initialRole,
             createdAt: serverTimestamp(),
@@ -227,6 +268,8 @@ function DashboardApp() {
         } catch (wrapped) {
           setAsyncError(wrapped as Error);
         }
+        setAuthReady(true);
+        return;
       }
 
       unsubProfile = onSnapshot(
@@ -255,8 +298,8 @@ function DashboardApp() {
 
   const effectiveRole: UserRole = useMemo(() => {
     if (
-      currentUser?.email === BOOTSTRAP_ADMIN_EMAIL &&
-      currentUser.emailVerified &&
+      isBootstrapAdminEmail(currentUser?.email) &&
+      currentUser?.emailVerified &&
       (!userProfile || userProfile.role === 'admin')
     ) {
       return 'admin';
@@ -459,19 +502,41 @@ function DashboardApp() {
   const academicYearLabel =
     selectedYear === 'all' ? 'Semua Tahun' : String(selectedYear);
 
-  const handleSignIn = async () => {
+  const handleSignIn = async (mode: 'delima' | 'admin' = 'delima') => {
     setAuthLoading(true);
+    setAuthLoadingMode(mode);
     setAuthError(null);
+    const provider = mode === 'delima' ? delimaProvider : googleProvider;
     try {
-      await signInWithPopup(auth, googleProvider);
+      const result = await signInWithPopup(auth, provider);
+      const signedInUser = result.user;
+
+      if (!signedInUser.emailVerified) {
+        setAuthError({
+          title: 'E-mel Akaun Belum Disahkan',
+          message: `Akaun "${signedInUser.email || 'tidak diketahui'}" belum mempunyai pengesahan e-mel daripada Google.`,
+          hint: `Sila log masuk menggunakan akaun rasmi DELIMa (@${DELIMA_DOMAIN}) yang aktif.`,
+          code: 'policy/email-unverified',
+        });
+        await signOut(auth).catch(() => undefined);
+        return;
+      }
+
+      if (!isAllowedPortalEmail(signedInUser.email)) {
+        const rejectedEmail = signedInUser.email || 'tidak diketahui';
+        setAuthError({
+          title: 'Akses Terhad kepada Akaun DELIMa',
+          message: `E-mel "${rejectedEmail}" tidak dibenarkan log masuk secara terus ke portal ini.`,
+          hint: `Sila gunakan e-mel rasmi DELIMa KPM yang berakhir dengan @${DELIMA_DOMAIN} (contoh: g-12345678@${DELIMA_DOMAIN}).`,
+          code: 'policy/delima-only',
+        });
+        await signOut(auth).catch(() => undefined);
+      }
     } catch (err) {
-      setAuthError(
-        err instanceof Error
-          ? err.message
-          : 'Log masuk dibatalkan atau gagal. Sila cuba lagi.'
-      );
+      setAuthError(formatFirebaseAuthError(err));
     } finally {
       setAuthLoading(false);
+      setAuthLoadingMode(null);
     }
   };
 
@@ -579,7 +644,8 @@ function DashboardApp() {
     return (
       <LoginScreen
         loading={authLoading}
-        errorMsg={authError}
+        loadingMode={authLoadingMode}
+        errorDetail={authError}
         darkMode={darkMode}
         onToggleDark={() => setDarkMode((d) => !d)}
         onSignIn={handleSignIn}

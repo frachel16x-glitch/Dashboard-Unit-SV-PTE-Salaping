@@ -20,11 +20,30 @@ service cloud.firestore {
     }
 
     function isSignedIn() {
-      return request.auth != null && request.auth.token.email_verified == true;
+      return request.auth != null &&
+        request.auth.token.email is string &&
+        request.auth.token.email_verified == true;
     }
 
+    // Hanya akaun rasmi DELIMa KPM (@moe-dl.edu.my) dibenarkan log masuk secara terus
+    function isDelimaEmail(email) {
+      return email is string &&
+        email.size() >= 15 &&
+        email.size() <= 200 &&
+        email.lower().matches('^[^@\\s]+@moe-dl\\.edu\\.my$');
+    }
+
+    // Pengecualian Admin Utama (pemilik aplikasi) supaya akses pentadbir tidak terkunci
     function isBootstrappedAdmin() {
-      return isSignedIn() && request.auth.token.email == 'frachel16x@gmail.com';
+      return isSignedIn() &&
+        request.auth.token.email.lower() == 'frachel16x@gmail.com';
+    }
+
+    function isAuthorizedAccount() {
+      return isSignedIn() && (
+        isDelimaEmail(request.auth.token.email) ||
+        isBootstrappedAdmin()
+      );
     }
 
     function userDocExists() {
@@ -36,25 +55,25 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isSignedIn() && (
+      return isAuthorizedAccount() && (
         isBootstrappedAdmin() ||
         (userDocExists() && userRole() == 'admin')
       );
     }
 
     function isGuru() {
-      return isSignedIn() && userDocExists() && userRole() == 'guru';
+      return isAuthorizedAccount() && userDocExists() && userRole() == 'guru';
     }
 
     function isPanitiaMember() {
-      return isSignedIn() && (
+      return isAuthorizedAccount() && (
         isBootstrappedAdmin() ||
         (userDocExists() && userRole() in ['admin', 'guru', 'lihat'])
       );
     }
 
     function isOwner(uid) {
-      return isSignedIn() && request.auth.uid == uid;
+      return isAuthorizedAccount() && request.auth.uid == uid;
     }
 
     function isValidDateStr(val) {
@@ -203,21 +222,34 @@ service cloud.firestore {
 
     // --- Collection Rules ---
     match /users/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isSignedIn() && (isAdmin() || existing().uid == request.auth.uid);
+      allow get: if isAuthorizedAccount() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAuthorizedAccount() && (isAdmin() || existing().uid == request.auth.uid);
 
-      allow create: if isSignedIn() &&
+      allow create: if isAuthorizedAccount() &&
         isValidId(userId) &&
         isValidUserProfile(incoming(), userId) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         (
-          (isBootstrappedAdmin() && isOwner(userId) && incoming().role == 'admin') ||
-          (isOwner(userId) && incoming().role == 'lihat') ||
-          isAdmin()
+          (
+            isBootstrappedAdmin() &&
+            isOwner(userId) &&
+            incoming().email.lower() == request.auth.token.email.lower() &&
+            incoming().role == 'admin'
+          ) ||
+          (
+            isDelimaEmail(request.auth.token.email) &&
+            isOwner(userId) &&
+            incoming().email.lower() == request.auth.token.email.lower() &&
+            incoming().role == 'lihat'
+          ) ||
+          (
+            isAdmin() &&
+            (isDelimaEmail(incoming().email) || incoming().email.lower() == 'frachel16x@gmail.com')
+          )
         );
 
-      allow update: if isSignedIn() &&
+      allow update: if isAuthorizedAccount() &&
         isValidId(userId) &&
         isValidUserProfile(incoming(), userId) &&
         incoming().uid == existing().uid &&
@@ -228,24 +260,25 @@ service cloud.firestore {
           (
             isOwner(userId) &&
             incoming().role == existing().role &&
+            incoming().email.lower() == request.auth.token.email.lower() &&
             incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt'])
           )
         );
 
-      allow delete: if isSignedIn() && isValidId(userId) && isAdmin() && !isOwner(userId);
+      allow delete: if isAuthorizedAccount() && isValidId(userId) && isAdmin() && !isOwner(userId);
     }
 
     match /murid/{muridId} {
-      allow get: if isSignedIn() && isValidId(muridId) && isPanitiaMember();
-      allow list: if isSignedIn() && existing().schoolCode == 'SMK_SALAPING' && isPanitiaMember();
+      allow get: if isAuthorizedAccount() && isValidId(muridId) && isPanitiaMember();
+      allow list: if isAuthorizedAccount() && existing().schoolCode == 'SMK_SALAPING' && isPanitiaMember();
 
-      allow create: if isSignedIn() &&
+      allow create: if isAuthorizedAccount() &&
         isValidId(muridId) &&
         isValidMurid(incoming()) &&
         hasValidAuditCreate(incoming()) &&
         (isAdmin() || isGuru());
 
-      allow update: if isSignedIn() &&
+      allow update: if isAuthorizedAccount() &&
         isValidId(muridId) &&
         isValidMurid(incoming()) &&
         hasValidAuditUpdate(incoming()) &&
@@ -261,23 +294,23 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isSignedIn() && isValidId(muridId) && (
+      allow delete: if isAuthorizedAccount() && isValidId(muridId) && (
         isAdmin() ||
         (isGuru() && existing().createdBy == request.auth.uid)
       );
     }
 
     match /guru/{guruId} {
-      allow get: if isSignedIn() && isValidId(guruId) && isPanitiaMember();
-      allow list: if isSignedIn() && existing().schoolCode == 'SMK_SALAPING' && isPanitiaMember();
+      allow get: if isAuthorizedAccount() && isValidId(guruId) && isPanitiaMember();
+      allow list: if isAuthorizedAccount() && existing().schoolCode == 'SMK_SALAPING' && isPanitiaMember();
 
-      allow create: if isSignedIn() &&
+      allow create: if isAuthorizedAccount() &&
         isValidId(guruId) &&
         isValidGuru(incoming()) &&
         hasValidAuditCreate(incoming()) &&
         (isAdmin() || isGuru());
 
-      allow update: if isSignedIn() &&
+      allow update: if isAuthorizedAccount() &&
         isValidId(guruId) &&
         isValidGuru(incoming()) &&
         hasValidAuditUpdate(incoming()) &&
@@ -293,23 +326,23 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isSignedIn() && isValidId(guruId) && (
+      allow delete: if isAuthorizedAccount() && isValidId(guruId) && (
         isAdmin() ||
         (isGuru() && existing().createdBy == request.auth.uid)
       );
     }
 
     match /program/{programId} {
-      allow get: if isSignedIn() && isValidId(programId) && isPanitiaMember();
-      allow list: if isSignedIn() && existing().schoolCode == 'SMK_SALAPING' && isPanitiaMember();
+      allow get: if isAuthorizedAccount() && isValidId(programId) && isPanitiaMember();
+      allow list: if isAuthorizedAccount() && existing().schoolCode == 'SMK_SALAPING' && isPanitiaMember();
 
-      allow create: if isSignedIn() &&
+      allow create: if isAuthorizedAccount() &&
         isValidId(programId) &&
         isValidProgram(incoming()) &&
         hasValidAuditCreate(incoming()) &&
         (isAdmin() || isGuru());
 
-      allow update: if isSignedIn() &&
+      allow update: if isAuthorizedAccount() &&
         isValidId(programId) &&
         isValidProgram(incoming()) &&
         hasValidAuditUpdate(incoming()) &&
@@ -327,23 +360,23 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isSignedIn() && isValidId(programId) && (
+      allow delete: if isAuthorizedAccount() && isValidId(programId) && (
         isAdmin() ||
         (isGuru() && existing().createdBy == request.auth.uid)
       );
     }
 
     match /kewangan/{kewanganId} {
-      allow get: if isSignedIn() && isValidId(kewanganId) && isPanitiaMember();
-      allow list: if isSignedIn() && existing().schoolCode == 'SMK_SALAPING' && isPanitiaMember();
+      allow get: if isAuthorizedAccount() && isValidId(kewanganId) && isPanitiaMember();
+      allow list: if isAuthorizedAccount() && existing().schoolCode == 'SMK_SALAPING' && isPanitiaMember();
 
-      allow create: if isSignedIn() &&
+      allow create: if isAuthorizedAccount() &&
         isValidId(kewanganId) &&
         isValidKewangan(incoming()) &&
         hasValidAuditCreate(incoming()) &&
         (isAdmin() || isGuru());
 
-      allow update: if isSignedIn() &&
+      allow update: if isAuthorizedAccount() &&
         isValidId(kewanganId) &&
         isValidKewangan(incoming()) &&
         hasValidAuditUpdate(incoming()) &&
@@ -359,23 +392,23 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isSignedIn() && isValidId(kewanganId) && (
+      allow delete: if isAuthorizedAccount() && isValidId(kewanganId) && (
         isAdmin() ||
         (isGuru() && existing().createdBy == request.auth.uid)
       );
     }
 
     match /aktiviti_log/{logId} {
-      allow get: if isSignedIn() && isValidId(logId) && isPanitiaMember();
-      allow list: if isSignedIn() && existing().schoolCode == 'SMK_SALAPING' && isPanitiaMember();
+      allow get: if isAuthorizedAccount() && isValidId(logId) && isPanitiaMember();
+      allow list: if isAuthorizedAccount() && existing().schoolCode == 'SMK_SALAPING' && isPanitiaMember();
 
-      allow create: if isSignedIn() &&
+      allow create: if isAuthorizedAccount() &&
         isValidId(logId) &&
         isValidAktivitiLog(incoming()) &&
         (isAdmin() || isGuru());
 
       allow update: if false;
-      allow delete: if isSignedIn() && isValidId(logId) && isAdmin();
+      allow delete: if isAuthorizedAccount() && isValidId(logId) && isAdmin();
     }
   }
 }

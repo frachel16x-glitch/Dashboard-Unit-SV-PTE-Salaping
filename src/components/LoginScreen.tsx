@@ -1,15 +1,28 @@
+import { useState } from 'react';
 import { motion } from 'motion/react';
-import { LogIn, Moon, Sun } from 'lucide-react';
+import {
+  AlertCircle,
+  Check,
+  Copy,
+  KeyRound,
+  LogIn,
+  Moon,
+  ShieldCheck,
+  Sun,
+} from 'lucide-react';
+import type { AuthErrorDetail } from '../lib/firebase';
+import { DELIMA_DOMAIN } from '../types/panitia';
 import { PREMIUM_EASE, SpotlightCard } from './MotionPrimitives';
 import { SchoolBadge } from './SchoolBadge';
 import { TechAiBackdrop } from './TechAiBackdrop';
 
 interface LoginScreenProps {
   loading: boolean;
-  errorMsg: string | null;
+  loadingMode: 'delima' | 'admin' | null;
+  errorDetail: AuthErrorDetail | null;
   darkMode: boolean;
   onToggleDark: () => void;
-  onSignIn: () => void;
+  onSignIn: (mode: 'delima' | 'admin') => void;
 }
 
 const STUDIO_MODULES = [
@@ -41,11 +54,24 @@ const STUDIO_MODULES = [
 
 export function LoginScreen({
   loading,
-  errorMsg,
+  loadingMode,
+  errorDetail,
   darkMode,
   onToggleDark,
   onSignIn,
 }: LoginScreenProps) {
+  const [copiedHost, setCopiedHost] = useState(false);
+
+  const handleCopyHost = async (host: string) => {
+    try {
+      await navigator.clipboard.writeText(host);
+      setCopiedHost(true);
+      window.setTimeout(() => setCopiedHost(false), 2000);
+    } catch {
+      // Abaikan jika pelayar menyekat akses papan keratan
+    }
+  };
+
   return (
     <div className="relative min-h-screen text-slate-900 dark:text-slate-100 flex flex-col justify-between">
       <TechAiBackdrop variant="hero" />
@@ -123,7 +149,7 @@ export function LoginScreen({
           className="lg:col-span-5"
         >
           <SpotlightCard tone="blue" className="p-7 shadow-lg shadow-slate-900/5 dark:shadow-black/30">
-            <div className="space-y-6">
+            <div className="space-y-5">
               <div className="flex items-center gap-4">
                 <SchoolBadge className="w-16 h-16" />
                 <div className="space-y-1 min-w-0">
@@ -136,34 +162,117 @@ export function LoginScreen({
                 </div>
               </div>
 
-              <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                Gunakan akaun Google sekolah atau peribadi yang didaftarkan untuk mengakses papan pemuka.
-              </p>
+              <div className="p-3.5 rounded-lg bg-blue-50/85 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-800/70 flex items-start gap-2.5">
+                <ShieldCheck
+                  className="w-4 h-4 text-blue-700 dark:text-blue-400 mt-0.5 shrink-0"
+                  aria-hidden="true"
+                />
+                <div className="text-xs leading-relaxed text-slate-700 dark:text-slate-200 space-y-0.5">
+                  <p className="font-semibold text-slate-900 dark:text-slate-100">
+                    Akses Terus Akaun DELIMa Sahaja
+                  </p>
+                  <p>
+                    Hanya e-mel rasmi DELIMa KPM berakhir dengan{' '}
+                    <span className="font-mono font-semibold text-blue-800 dark:text-blue-300">
+                      @{DELIMA_DOMAIN}
+                    </span>{' '}
+                    dibenarkan log masuk secara terus.
+                  </p>
+                </div>
+              </div>
 
-              {errorMsg && (
+              {errorDetail && (
                 <div
                   role="alert"
-                  className="p-3.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300"
+                  className="p-3.5 rounded-lg bg-rose-50/95 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 space-y-1.5"
                 >
-                  {errorMsg}
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 mt-0.5 shrink-0" aria-hidden="true" />
+                    <div className="space-y-1 min-w-0 flex-1">
+                      <p className="font-semibold text-rose-900 dark:text-rose-100">
+                        {errorDetail.title}
+                      </p>
+                      <p className="leading-relaxed break-words">
+                        {errorDetail.message}
+                      </p>
+                      {errorDetail.hint && (
+                        <p className="text-[11px] text-rose-700/95 dark:text-rose-300/95 leading-relaxed pt-0.5">
+                          {errorDetail.hint}
+                        </p>
+                      )}
+                      {errorDetail.unauthorizedHost && (
+                        <button
+                          type="button"
+                          onClick={() => handleCopyHost(errorDetail.unauthorizedHost!)}
+                          className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/90 dark:bg-rose-900/50 border border-rose-300 dark:border-rose-700 text-[11px] font-mono text-rose-900 dark:text-rose-100 hover:bg-white transition-colors"
+                        >
+                          {copiedHost ? (
+                            <>
+                              <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                              Domain disalin
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" aria-hidden="true" />
+                              Salin {errorDetail.unauthorizedHost}
+                            </>
+                          )}
+                        </button>
+                      )}
+                      {errorDetail.code && (
+                        <p className="text-[10px] font-mono text-rose-600/80 dark:text-rose-400/80 pt-0.5">
+                          Kod ralat: {errorDetail.code}
+                        </p>
+                      )}
+                    </div>
+                  </div>
                 </div>
               )}
 
-              <motion.button
-                type="button"
-                whileHover={{ y: -1 }}
-                whileTap={{ scale: 0.99 }}
-                onClick={onSignIn}
-                disabled={loading}
-                className="w-full min-h-[46px] inline-flex items-center justify-center gap-3 px-5 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg shadow-sm shadow-blue-700/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
-              >
-                <LogIn className="w-4 h-4" aria-hidden="true" />
-                {loading ? 'Sedang menyambung...' : 'Log Masuk dengan Google'}
-              </motion.button>
+              <div className="space-y-2.5">
+                <motion.button
+                  type="button"
+                  whileHover={{ y: -1 }}
+                  whileTap={{ scale: 0.99 }}
+                  onClick={() => onSignIn('delima')}
+                  disabled={loading}
+                  className="w-full min-h-[48px] inline-flex items-center justify-center gap-3 px-5 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg shadow-sm shadow-blue-700/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+                >
+                  <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    {loading && loadingMode === 'delima'
+                      ? 'Menyambung ke DELIMa...'
+                      : 'Log Masuk dengan Akaun DELIMa'}
+                  </span>
+                </motion.button>
 
-              <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 space-y-1">
-                <p>Peranan akses disahkan secara automatik:</p>
-                <p>Admin (Ketua Panitia) · Guru PSV (Editor) · Lihat Sahaja (Pentadbir)</p>
+                <p className="text-[11px] text-center text-slate-500 dark:text-slate-400">
+                  Contoh ID DELIMa:{' '}
+                  <span className="font-mono text-slate-700 dark:text-slate-300">
+                    g-12345678@{DELIMA_DOMAIN}
+                  </span>
+                </p>
+              </div>
+
+              <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 space-y-2.5">
+                <div className="space-y-0.5">
+                  <p>Peranan akses disahkan secara automatik:</p>
+                  <p>Admin (Ketua Panitia) · Guru PSV (Editor) · Lihat Sahaja (Pentadbir)</p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onSignIn('admin')}
+                  disabled={loading}
+                  className="w-full py-2 px-3 inline-flex items-center justify-center gap-2 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white bg-slate-100/80 dark:bg-slate-800/60 hover:bg-slate-200/80 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-700/70 rounded-lg transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                >
+                  <KeyRound className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {loading && loadingMode === 'admin'
+                      ? 'Mengesahkan Admin Utama...'
+                      : 'Akses Admin Utama (Pemilik Aplikasi Sahaja)'}
+                  </span>
+                </button>
               </div>
             </div>
           </SpotlightCard>
@@ -172,7 +281,7 @@ export function LoginScreen({
 
       <footer className="relative z-10 w-full max-w-6xl mx-auto px-6 py-5 text-xs text-slate-600 dark:text-slate-300 border-t border-slate-200/70 dark:border-slate-700/60 flex flex-col sm:flex-row items-center justify-between gap-2">
         <span>Pengurusan Unit Seni Visual · PTE SMK Salaping, Kota Marudu</span>
-        <span>Data disimpan selamat dalam Cloud Firestore</span>
+        <span>Hanya akaun DELIMa (@{DELIMA_DOMAIN}) disahkan Cloud Firestore</span>
       </footer>
     </div>
   );
