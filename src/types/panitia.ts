@@ -3,15 +3,15 @@ export type UserRole = 'admin' | 'guru' | 'lihat';
 export type ModuleId = 'ringkasan' | 'murid' | 'guru' | 'program' | 'kewangan' | 'pengguna';
 
 export const SCHOOL_CODE = 'SMK_SALAPING' as const;
-export const DELIMA_DOMAIN = 'moe-dl.edu.my' as const;
 export const BOOTSTRAP_ADMIN_EMAIL = 'frachel16x@gmail.com';
 
 export function normalizeEmail(email: string | null | undefined): string {
   return (email ?? '').trim().toLowerCase();
 }
 
-export function isDelimaEmail(email: string | null | undefined): boolean {
-  return /^[^\s@]+@moe-dl\.edu\.my$/.test(normalizeEmail(email));
+export function isValidEmail(email: string | null | undefined): boolean {
+  const cleaned = normalizeEmail(email);
+  return cleaned.length >= 5 && cleaned.length <= 200 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleaned);
 }
 
 export function isBootstrapAdminEmail(email: string | null | undefined): boolean {
@@ -19,7 +19,7 @@ export function isBootstrapAdminEmail(email: string | null | undefined): boolean
 }
 
 export function isAllowedPortalEmail(email: string | null | undefined): boolean {
-  return isDelimaEmail(email) || isBootstrapAdminEmail(email);
+  return isValidEmail(email);
 }
 
 /**

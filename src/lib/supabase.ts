@@ -1,6 +1,5 @@
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 import {
-  DELIMA_DOMAIN,
   normalizeEmail,
   sanitizeHttpUrl,
   type PortalUser,
@@ -159,13 +158,55 @@ export function formatSupabaseAuthError(error: unknown): AuthErrorDetail {
   const lower = rawMessage.toLowerCase();
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
 
+  if (lower.includes('invalid login credentials') || lower.includes('invalid_credentials')) {
+    return {
+      title: 'E-mel atau Kata Laluan Tidak Tepat',
+      message: 'Maklumat log masuk tidak sepadan dengan mana-mana akaun berdaftar.',
+      hint: 'Semak ejaan e-mel & kata laluan anda, atau daftar akaun baharu pada tab "Daftar Akaun".',
+      code: code || 'invalid_credentials',
+    };
+  }
+
+  if (lower.includes('email not confirmed')) {
+    return {
+      title: 'E-mel Belum Disahkan',
+      message: 'Sila buka peti masuk (atau folder Spam) e-mel anda dan klik pautan pengesahan terlebih dahulu.',
+      hint: 'Admin juga boleh mematikan pilihan "Confirm email" di Supabase → Authentication → Sign In / Providers → Email untuk log masuk segera.',
+      code: code || 'email_not_confirmed',
+    };
+  }
+
+  if (lower.includes('user already registered') || lower.includes('already been registered')) {
+    return {
+      title: 'E-mel Sudah Berdaftar',
+      message: 'Akaun untuk alamat e-mel ini telah wujud.',
+      hint: 'Sila tukar ke tab "Log Masuk" atau klik "Lupa kata laluan?" untuk menetapkan semula kata laluan.',
+      code: code || 'user_already_exists',
+    };
+  }
+
+  if (lower.includes('password should be at least') || lower.includes('weak password')) {
+    return {
+      title: 'Kata Laluan Terlalu Lemah',
+      message: 'Gunakan kata laluan sekurang-kurangnya 8 aksara dengan gabungan huruf dan nombor.',
+      code: code || 'weak_password',
+    };
+  }
+
+  if (lower.includes('signup') && lower.includes('disabled')) {
+    return {
+      title: 'Pendaftaran Baharu Ditutup',
+      message: 'Pentadbir telah menutup pendaftaran akaun baharu dalam tetapan Supabase.',
+      hint: 'Aktifkan "Allow new users to sign up" di Supabase → Authentication → Providers → Email.',
+      code: code || 'signup_disabled',
+    };
+  }
+
   if (lower.includes('provider is not enabled') || lower.includes('unsupported provider')) {
     return {
-      title: 'Log Masuk Google Belum Diaktifkan di Supabase',
-      message:
-        'Penyedia Google OAuth belum dihidupkan dalam projek Supabase anda.',
-      hint:
-        'Buka Supabase Dashboard → Authentication → Providers → Google, aktifkan dan masukkan Client ID/Secret Google anda (atau guna tab Kod E-mel DELIMa di bawah).',
+      title: 'Log Masuk Google Belum Diaktifkan',
+      message: 'Penyedia Google belum dihidupkan dalam projek Supabase anda.',
+      hint: 'Anda boleh terus log masuk menggunakan borang E-mel & Kata Laluan di atas tanpa sebarang tetapan Google.',
       code: code || 'provider_disabled',
       redirectOrigin: origin || undefined,
     };
@@ -175,8 +216,7 @@ export function formatSupabaseAuthError(error: unknown): AuthErrorDetail {
     return {
       title: 'URL Pengalihan Belum Dibenarkan',
       message: `URL "${origin}" perlu didaftarkan dalam senarai Redirect URLs Supabase.`,
-      hint:
-        'Buka Supabase Dashboard → Authentication → URL Configuration dan tambah URL ini pada Site URL / Redirect URLs.',
+      hint: 'Buka Supabase Dashboard → Authentication → URL Configuration dan tambah URL ini pada Site URL / Redirect URLs.',
       code: code || 'invalid_redirect_url',
       redirectOrigin: origin || undefined,
     };
@@ -185,37 +225,33 @@ export function formatSupabaseAuthError(error: unknown): AuthErrorDetail {
   if (lower.includes('rate limit') || errObj?.status === 429) {
     return {
       title: 'Terlalu Banyak Percubaan',
-      message:
-        'Had penghantaran sementara dicapai. Sila tunggu beberapa minit sebelum mencuba semula.',
-      code: code || 'over_email_send_rate_limit',
+      message: 'Had penghantaran sementara dicapai. Sila tunggu beberapa minit sebelum mencuba semula.',
+      code: code || 'over_rate_limit',
     };
   }
 
-  if (lower.includes('expired') || lower.includes('invalid') && lower.includes('otp')) {
+  if (lower.includes('expired') || (lower.includes('invalid') && lower.includes('token'))) {
     return {
-      title: 'Kod Pengesahan Tidak Sah atau Tamat Tempoh',
-      message:
-        'Kod 6 digit yang dimasukkan tidak sepadan atau telah tamat tempoh.',
-      hint: 'Sila minta kod baharu ke e-mel DELIMa anda dan cuba semula.',
-      code: code || 'otp_expired',
+      title: 'Pautan Pengesahan Tamat Tempoh',
+      message: 'Pautan pengesahan atau tetapan semula kata laluan tidak sah atau telah luput.',
+      hint: 'Sila minta pautan baharu dan cuba semula.',
+      code: code || 'token_expired',
     };
   }
 
   if (lower.includes('fetch') || lower.includes('network')) {
     return {
       title: 'Ralat Sambungan Rangkaian',
-      message:
-        'Gagal menghubungi pelayan Supabase. Semak sambungan internet dan URL projek anda.',
-      hint: `Pastikan VITE_SUPABASE_URL sah dan rangkaian tidak menyekat domain supabase.co.`,
+      message: 'Gagal menghubungi pelayan Supabase. Semak sambungan internet dan URL projek anda.',
+      hint: 'Pastikan VITE_SUPABASE_URL sah dan rangkaian tidak menyekat domain supabase.co.',
       code: code || 'network_error',
     };
   }
 
   return {
     title: 'Pengesahan Gagal',
-    message:
-      rawMessage || 'Log masuk tidak dapat diselesaikan. Sila cuba semula.',
-    hint: `Pastikan anda menggunakan akaun rasmi DELIMa (@${DELIMA_DOMAIN}).`,
+    message: rawMessage || 'Log masuk tidak dapat diselesaikan. Sila cuba semula.',
+    hint: 'Pastikan alamat e-mel dan kata laluan anda betul.',
     code,
   };
 }

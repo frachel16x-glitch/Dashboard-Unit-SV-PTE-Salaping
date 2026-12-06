@@ -2,37 +2,57 @@ import { useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
 import {
   AlertCircle,
+  ArrowLeft,
   Check,
   CheckCircle2,
   Copy,
   Database,
-  ExternalLink,
+  Eye,
+  EyeOff,
   KeyRound,
   Layers,
+  Lock,
   LogIn,
   Mail,
   Moon,
-  ShieldCheck,
   Sun,
+  User as UserIcon,
+  UserPlus,
 } from 'lucide-react';
 import { supabaseConfigIssue, type AuthErrorDetail } from '../lib/supabase';
-import { DELIMA_DOMAIN, isAllowedPortalEmail, normalizeEmail } from '../types/panitia';
+import { isValidEmail, normalizeEmail } from '../types/panitia';
 import { PREMIUM_EASE, SpotlightCard } from './MotionPrimitives';
 import { SchoolBadge } from './SchoolBadge';
 import { TechAiBackdrop } from './TechAiBackdrop';
 
+export type AuthLoadingMode =
+  | 'signin'
+  | 'signup'
+  | 'reset'
+  | 'recovery'
+  | 'google'
+  | null;
+
 interface LoginScreenProps {
   supabaseReady: boolean;
   loading: boolean;
-  loadingMode: 'delima' | 'admin' | 'otp-send' | 'otp-verify' | null;
+  loadingMode: AuthLoadingMode;
+  passwordRecoveryMode: boolean;
   errorDetail: AuthErrorDetail | null;
   darkMode: boolean;
   glassMode: boolean;
   onToggleDark: () => void;
   onToggleGlass: () => void;
-  onGoogleSignIn: (mode: 'delima' | 'admin') => void;
-  onSendEmailOtp: (email: string) => Promise<boolean>;
-  onVerifyEmailOtp: (email: string, code: string) => Promise<void>;
+  onPasswordSignIn: (email: string, password: string) => Promise<boolean>;
+  onPasswordSignUp: (
+    displayName: string,
+    email: string,
+    password: string
+  ) => Promise<'signed-in' | 'confirm-email' | 'error'>;
+  onPasswordResetRequest: (email: string) => Promise<boolean>;
+  onUpdateRecoveryPassword: (newPassword: string) => Promise<boolean>;
+  onCancelRecovery: () => void;
+  onGoogleSignIn: () => void;
   onClearError: () => void;
 }
 
@@ -67,34 +87,45 @@ export function LoginScreen({
   supabaseReady,
   loading,
   loadingMode,
+  passwordRecoveryMode,
   errorDetail,
   darkMode,
   glassMode,
   onToggleDark,
   onToggleGlass,
+  onPasswordSignIn,
+  onPasswordSignUp,
+  onPasswordResetRequest,
+  onUpdateRecoveryPassword,
+  onCancelRecovery,
   onGoogleSignIn,
-  onSendEmailOtp,
-  onVerifyEmailOtp,
   onClearError,
 }: LoginScreenProps) {
-  const [authTab, setAuthTab] = useState<'google' | 'otp'>('google');
+  const [authView, setAuthView] = useState<'signin' | 'signup' | 'forgot'>('signin');
+  const [fullName, setFullName] = useState('');
   const [emailInput, setEmailInput] = useState('');
-  const [otpCode, setOtpCode] = useState('');
-  const [otpSentTo, setOtpSentTo] = useState<string | null>(null);
-  const [localHintError, setLocalHintError] = useState<string | null>(null);
+  const [passwordInput, setPasswordInput] = useState('');
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [successNotice, setSuccessNotice] = useState<string | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
 
-  const isInIframe = (() => {
-    if (typeof window === 'undefined') return false;
-    try {
-      return window.self !== window.top;
-    } catch {
-      return true;
-    }
-  })();
-
   const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
-  const currentHref = typeof window !== 'undefined' ? window.location.href : '';
+
+  const resetMessages = () => {
+    setLocalError(null);
+    setSuccessNotice(null);
+    onClearError();
+  };
+
+  const switchView = (next: 'signin' | 'signup' | 'forgot') => {
+    setAuthView(next);
+    setPasswordInput('');
+    setConfirmPasswordInput('');
+    setShowPassword(false);
+    resetMessages();
+  };
 
   const handleCopyText = async (text: string) => {
     try {
@@ -106,42 +137,100 @@ export function LoginScreen({
     }
   };
 
-  const handleSendOtpSubmit = async (e: FormEvent) => {
+  const handleSignInSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setLocalHintError(null);
-    onClearError();
+    resetMessages();
 
-    const cleaned = normalizeEmail(emailInput);
-    if (!cleaned) {
-      setLocalHintError(`Sila masukkan e-mel rasmi DELIMa (@${DELIMA_DOMAIN}) anda.`);
+    const cleanedEmail = normalizeEmail(emailInput);
+    if (!isValidEmail(cleanedEmail)) {
+      setLocalError('Sila masukkan alamat e-mel yang sah.');
       return;
     }
-    if (!isAllowedPortalEmail(cleaned)) {
-      setLocalHintError(
-        `E-mel "${cleaned}" tidak dibenarkan. Hanya e-mel rasmi DELIMa berakhir dengan @${DELIMA_DOMAIN} diterima.`
-      );
+    if (!passwordInput) {
+      setLocalError('Sila masukkan kata laluan anda.');
       return;
     }
 
-    const ok = await onSendEmailOtp(cleaned);
+    const ok = await onPasswordSignIn(cleanedEmail, passwordInput);
     if (ok) {
-      setOtpSentTo(cleaned);
-      setOtpCode('');
+      setPasswordInput('');
     }
   };
 
-  const handleVerifyOtpSubmit = async (e: FormEvent) => {
+  const handleSignUpSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setLocalHintError(null);
-    onClearError();
+    resetMessages();
 
-    const targetEmail = otpSentTo ?? normalizeEmail(emailInput);
-    const cleanedCode = otpCode.replace(/\s+/g, '').trim();
-    if (cleanedCode.length < 6) {
-      setLocalHintError('Sila masukkan kod pengesahan 6 digit daripada peti masuk DELIMa anda.');
+    const cleanedName = fullName.trim();
+    const cleanedEmail = normalizeEmail(emailInput);
+
+    if (cleanedName.length < 2) {
+      setLocalError('Sila masukkan nama penuh anda (sekurang-kurangnya 2 aksara).');
       return;
     }
-    await onVerifyEmailOtp(targetEmail, cleanedCode);
+    if (!isValidEmail(cleanedEmail)) {
+      setLocalError('Sila masukkan alamat e-mel yang sah (Gmail, Yahoo, Outlook, dll.).');
+      return;
+    }
+    if (passwordInput.length < 8) {
+      setLocalError('Kata laluan mestilah sekurang-kurangnya 8 aksara.');
+      return;
+    }
+    if (passwordInput !== confirmPasswordInput) {
+      setLocalError('Pengesahan kata laluan tidak sepadan.');
+      return;
+    }
+
+    const result = await onPasswordSignUp(cleanedName, cleanedEmail, passwordInput);
+    if (result === 'signed-in') {
+      setPasswordInput('');
+      setConfirmPasswordInput('');
+    } else if (result === 'confirm-email') {
+      setPasswordInput('');
+      setConfirmPasswordInput('');
+      setAuthView('signin');
+      setSuccessNotice(
+        `Akaun berjaya didaftarkan! Sila buka peti masuk (atau folder Spam) bagi ${cleanedEmail} dan klik pautan pengesahan sebelum log masuk.`
+      );
+    }
+  };
+
+  const handleForgotSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    resetMessages();
+
+    const cleanedEmail = normalizeEmail(emailInput);
+    if (!isValidEmail(cleanedEmail)) {
+      setLocalError('Sila masukkan alamat e-mel akaun anda yang sah.');
+      return;
+    }
+
+    const ok = await onPasswordResetRequest(cleanedEmail);
+    if (ok) {
+      setSuccessNotice(
+        `Jika e-mel ${cleanedEmail} berdaftar, pautan tetapan semula kata laluan telah dihantar ke peti masuk anda.`
+      );
+    }
+  };
+
+  const handleRecoverySubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    resetMessages();
+
+    if (passwordInput.length < 8) {
+      setLocalError('Kata laluan baharu mestilah sekurang-kurangnya 8 aksara.');
+      return;
+    }
+    if (passwordInput !== confirmPasswordInput) {
+      setLocalError('Pengesahan kata laluan tidak sepadan.');
+      return;
+    }
+
+    const ok = await onUpdateRecoveryPassword(passwordInput);
+    if (ok) {
+      setPasswordInput('');
+      setConfirmPasswordInput('');
+    }
   };
 
   return (
@@ -244,7 +333,13 @@ export function LoginScreen({
                 <SchoolBadge className="w-16 h-16" />
                 <div className="space-y-1 min-w-0">
                   <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100 leading-snug">
-                    Log Masuk Portal Unit Seni Visual
+                    {passwordRecoveryMode
+                      ? 'Tetapkan Kata Laluan Baharu'
+                      : authView === 'signup'
+                        ? 'Daftar Akaun Baharu'
+                        : authView === 'forgot'
+                          ? 'Tetap Semula Kata Laluan'
+                          : 'Log Masuk Portal'}
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     PTE SMK Salaping, Kota Marudu
@@ -269,7 +364,7 @@ export function LoginScreen({
                       <p>
                         Buka <strong>Supabase Dashboard → Project Settings → API Keys</strong>, salin{' '}
                         <strong>Publishable Key</strong> (<span className="font-mono">sb_publishable_…</span>) atau{' '}
-                        <strong>anon public key</strong>, dan gantikan nilai tersebut di panel <strong>Secrets</strong>.
+                        <strong>anon public key</strong>, dan gantikan nilai tersebut di panel <strong>Secrets / Environment Variables</strong>.
                       </p>
                       <p className="text-[11px] text-rose-800 dark:text-rose-200/90">
                         Tip keselamatan: Padam atau jana semula (<em>rotate</em>) Secret Key lama itu di Supabase selepas ditukar, kemudian muat semula halaman ini.
@@ -287,14 +382,14 @@ export function LoginScreen({
                     <div className="space-y-1.5 leading-relaxed">
                       <p className="font-semibold">Sambungan Supabase Menunggu Tetapan</p>
                       <p>
-                        Tambah pemboleh ubah berikut melalui panel <strong>Secrets</strong> aplikasi anda:
+                        Tambah pemboleh ubah berikut melalui panel <strong>Secrets / Environment Variables</strong> (AI Studio, Vercel, atau Netlify):
                       </p>
                       <div className="font-mono text-[11px] bg-white/75 dark:bg-slate-900/65 border border-amber-200/80 dark:border-amber-800/70 rounded-lg px-3 py-2 space-y-0.5">
                         <p>VITE_SUPABASE_URL</p>
                         <p>VITE_SUPABASE_ANON_KEY</p>
                       </div>
                       <p className="text-[11px] text-amber-900/90 dark:text-amber-200/90">
-                        Kemudian jalankan skrip <span className="font-mono">supabase/schema.sql</span> di <strong>SQL Editor</strong> Supabase anda dan aktifkan Google OAuth atau Email OTP.
+                        Gunakan <strong>Publishable Key</strong> (<span className="font-mono">sb_publishable_…</span>) atau kunci <strong>anon public</strong>, dan jalankan <span className="font-mono">supabase/schema.sql</span> di <strong>SQL Editor</strong> Supabase.
                       </p>
                       {currentOrigin && (
                         <button
@@ -320,68 +415,56 @@ export function LoginScreen({
                 </div>
               ) : (
                 <>
-                  <div className="p-3.5 rounded-lg bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-800/70 flex items-start gap-2.5">
-                    <ShieldCheck
-                      className="w-4 h-4 text-blue-700 dark:text-blue-400 mt-0.5 shrink-0"
-                      aria-hidden="true"
-                    />
-                    <div className="text-xs leading-relaxed text-slate-700 dark:text-slate-200 space-y-0.5">
-                      <p className="font-semibold text-slate-900 dark:text-slate-100">
-                        Akses Terus Akaun DELIMa Sahaja
-                      </p>
-                      <p>
-                        Hanya e-mel rasmi DELIMa KPM berakhir dengan{' '}
-                        <span className="font-mono font-semibold text-blue-800 dark:text-blue-300">
-                          @{DELIMA_DOMAIN}
-                        </span>{' '}
-                        dibenarkan log masuk secara terus.
-                      </p>
+                  {/* Mode switcher (Sign In / Sign Up) when not in recovery or forgot-password */}
+                  {!passwordRecoveryMode && authView !== 'forgot' && (
+                    <div
+                      role="tablist"
+                      aria-label="Mod log masuk"
+                      className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100/85 dark:bg-slate-900/65 border border-slate-200/80 dark:border-slate-700/70"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={authView === 'signin'}
+                        onClick={() => switchView('signin')}
+                        className={`px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                          authView === 'signin'
+                            ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        Log Masuk
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={authView === 'signup'}
+                        onClick={() => switchView('signup')}
+                        className={`px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                          authView === 'signup'
+                            ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        Daftar Akaun
+                      </button>
                     </div>
-                  </div>
+                  )}
 
-                  {/* Interactive Method Switcher: Google DELIMa vs Kod E-mel OTP */}
-                  <div
-                    role="tablist"
-                    aria-label="Kaedah log masuk DELIMa"
-                    className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100/85 dark:bg-slate-900/65 border border-slate-200/80 dark:border-slate-700/70"
-                  >
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={authTab === 'google'}
-                      onClick={() => {
-                        setAuthTab('google');
-                        setLocalHintError(null);
-                        onClearError();
-                      }}
-                      className={`px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                        authTab === 'google'
-                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                      }`}
+                  {successNotice && (
+                    <div
+                      role="status"
+                      className="p-3.5 rounded-lg bg-emerald-50/95 dark:bg-emerald-950/45 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-900 dark:text-emerald-200 flex items-start gap-2"
                     >
-                      Google DELIMa
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={authTab === 'otp'}
-                      onClick={() => {
-                        setAuthTab('otp');
-                        setLocalHintError(null);
-                        onClearError();
-                      }}
-                      className={`px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                        authTab === 'otp'
-                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                      }`}
-                    >
-                      Kod E-mel (OTP)
-                    </button>
-                  </div>
+                      <CheckCircle2
+                        className="w-4 h-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <p className="leading-relaxed">{successNotice}</p>
+                    </div>
+                  )}
 
-                  {(errorDetail || localHintError) && (
+                  {(errorDetail || localError) && (
                     <div
                       role="alert"
                       className="p-3.5 rounded-lg bg-rose-50/95 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 space-y-1.5"
@@ -393,17 +476,17 @@ export function LoginScreen({
                         />
                         <div className="space-y-1 min-w-0 flex-1">
                           <p className="font-semibold text-rose-900 dark:text-rose-100">
-                            {localHintError ? 'E-mel Tidak Dibenarkan' : errorDetail?.title}
+                            {localError ? 'Semak Maklumat Anda' : errorDetail?.title}
                           </p>
                           <p className="leading-relaxed break-words">
-                            {localHintError ?? errorDetail?.message}
+                            {localError ?? errorDetail?.message}
                           </p>
-                          {!localHintError && errorDetail?.hint && (
+                          {!localError && errorDetail?.hint && (
                             <p className="text-[11px] text-rose-700/95 dark:text-rose-300/95 leading-relaxed pt-0.5">
                               {errorDetail.hint}
                             </p>
                           )}
-                          {!localHintError && errorDetail?.redirectOrigin && (
+                          {!localError && errorDetail?.redirectOrigin && (
                             <button
                               type="button"
                               onClick={() => handleCopyText(errorDetail.redirectOrigin!)}
@@ -422,182 +505,390 @@ export function LoginScreen({
                               )}
                             </button>
                           )}
-                          {!localHintError && errorDetail?.code && (
-                            <p className="text-[10px] font-mono text-rose-600/80 dark:text-rose-400/80 pt-0.5">
-                              Kod ralat: {errorDetail.code}
-                            </p>
-                          )}
                         </div>
                       </div>
                     </div>
                   )}
 
-                  {authTab === 'google' ? (
-                    <div className="space-y-3">
-                      <motion.button
-                        type="button"
-                        whileHover={{ y: -1 }}
-                        whileTap={{ scale: 0.99 }}
-                        onClick={() => onGoogleSignIn('delima')}
-                        disabled={loading}
-                        className="w-full min-h-[48px] inline-flex items-center justify-center gap-3 px-5 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg shadow-sm shadow-blue-700/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
-                      >
-                        <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
-                        <span>
-                          {loading && loadingMode === 'delima'
-                            ? 'Mengalihkan ke Google DELIMa...'
-                            : 'Log Masuk Google (DELIMa)'}
-                        </span>
-                      </motion.button>
-
-                      <p className="text-[11px] text-center text-slate-500 dark:text-slate-400">
-                        Contoh ID DELIMa:{' '}
-                        <span className="font-mono text-slate-700 dark:text-slate-300">
-                          g-12345678@{DELIMA_DOMAIN}
-                        </span>
+                  {passwordRecoveryMode ? (
+                    <form onSubmit={handleRecoverySubmit} className="space-y-3.5">
+                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                        Masukkan kata laluan baharu untuk akaun anda (minimum 8 aksara).
                       </p>
 
-                      {isInIframe && currentHref && (
-                        <div className="text-[11px] text-slate-600 dark:text-slate-300 text-center space-y-1 pt-1">
-                          <p>
-                            Jika Google menyekat log masuk di dalam pratonton, gunakan tab{' '}
-                            <button
-                              type="button"
-                              onClick={() => setAuthTab('otp')}
-                              className="font-semibold text-blue-700 dark:text-blue-400 underline underline-offset-2"
-                            >
-                              Kod E-mel (OTP)
-                            </button>{' '}
-                            atau{' '}
-                            <a
-                              href={currentHref}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-0.5 font-semibold text-blue-700 dark:text-blue-400 underline underline-offset-2"
-                            >
-                              buka tab baharu
-                              <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                            </a>
-                            .
-                          </p>
+                      <div>
+                        <label
+                          htmlFor="recovery-password"
+                          className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                        >
+                          Kata Laluan Baharu
+                        </label>
+                        <div className="relative">
+                          <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                          <input
+                            id="recovery-password"
+                            type={showPassword ? 'text' : 'password'}
+                            autoComplete="new-password"
+                            required
+                            minLength={8}
+                            value={passwordInput}
+                            onChange={(e) => setPasswordInput(e.target.value)}
+                            placeholder="Sekurang-kurangnya 8 aksara"
+                            className="glass-control w-full min-h-[44px] pl-9 pr-10 py-2.5 text-sm rounded-lg bg-white/90 dark:bg-slate-900/80 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword((s) => !s)}
+                            aria-label={showPassword ? 'Sembunyikan kata laluan' : 'Tunjuk kata laluan'}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                          >
+                            {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
                         </div>
-                      )}
-                    </div>
-                  ) : otpSentTo ? (
-                    <form onSubmit={handleVerifyOtpSubmit} className="space-y-3">
-                      <div className="p-3 rounded-lg bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-900 dark:text-emerald-200 flex items-start gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" aria-hidden="true" />
-                        <p className="leading-relaxed">
-                          Kod pengesahan & pautan log masuk telah dihantar ke{' '}
-                          <span className="font-mono font-semibold">{otpSentTo}</span>.
-                        </p>
                       </div>
 
                       <div>
                         <label
-                          htmlFor="delima-otp-input"
+                          htmlFor="recovery-password-confirm"
                           className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
                         >
-                          Kod Pengesahan (6 digit)
+                          Sahkan Kata Laluan Baharu
                         </label>
-                        <input
-                          id="delima-otp-input"
-                          type="text"
-                          inputMode="numeric"
-                          autoComplete="one-time-code"
-                          maxLength={8}
-                          value={otpCode}
-                          onChange={(e) => setOtpCode(e.target.value)}
-                          placeholder="Contoh: 123456"
-                          className="glass-control w-full min-h-[44px] px-3.5 py-2.5 text-sm font-mono tracking-widest text-center rounded-lg bg-white/90 dark:bg-slate-900/80 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                        />
+                        <div className="relative">
+                          <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                          <input
+                            id="recovery-password-confirm"
+                            type={showPassword ? 'text' : 'password'}
+                            autoComplete="new-password"
+                            required
+                            minLength={8}
+                            value={confirmPasswordInput}
+                            onChange={(e) => setConfirmPasswordInput(e.target.value)}
+                            placeholder="Ulang kata laluan baharu"
+                            className="glass-control w-full min-h-[44px] pl-9 pr-3.5 py-2.5 text-sm rounded-lg bg-white/90 dark:bg-slate-900/80 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                          />
+                        </div>
                       </div>
 
-                      <button
+                      <motion.button
                         type="submit"
+                        whileHover={{ y: -1 }}
+                        whileTap={{ scale: 0.99 }}
                         disabled={loading}
                         className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg shadow-sm shadow-blue-700/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                       >
-                        {loading && loadingMode === 'otp-verify'
-                          ? 'Mengesahkan kod...'
-                          : 'Sahkan & Masuk Dashboard'}
-                      </button>
+                        <KeyRound className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>
+                          {loading && loadingMode === 'recovery'
+                            ? 'Menyimpan kata laluan...'
+                            : 'Simpan & Masuk Dashboard'}
+                        </span>
+                      </motion.button>
 
                       <button
                         type="button"
-                        onClick={() => {
-                          setOtpSentTo(null);
-                          setOtpCode('');
-                          setLocalHintError(null);
-                          onClearError();
-                        }}
+                        onClick={onCancelRecovery}
                         className="w-full text-xs text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 py-1"
                       >
-                        Tukar e-mel atau hantar semula kod
+                        Batal
                       </button>
                     </form>
-                  ) : (
-                    <form onSubmit={handleSendOtpSubmit} className="space-y-3">
+                  ) : authView === 'forgot' ? (
+                    <form onSubmit={handleForgotSubmit} className="space-y-3.5">
+                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                        Masukkan alamat e-mel yang anda gunakan untuk mendaftar. Kami akan menghantar pautan tetapan semula kata laluan.
+                      </p>
+
                       <div>
                         <label
-                          htmlFor="delima-email-input"
+                          htmlFor="forgot-email"
                           className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
                         >
-                          E-mel Rasmi DELIMa
+                          Alamat E-mel
                         </label>
-                        <input
-                          id="delima-email-input"
-                          type="email"
-                          autoComplete="email"
-                          required
-                          value={emailInput}
-                          onChange={(e) => setEmailInput(e.target.value)}
-                          placeholder={`g-12345678@${DELIMA_DOMAIN}`}
-                          className="glass-control w-full min-h-[44px] px-3.5 py-2.5 text-sm rounded-lg bg-white/90 dark:bg-slate-900/80 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                        />
+                        <div className="relative">
+                          <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                          <input
+                            id="forgot-email"
+                            type="email"
+                            autoComplete="email"
+                            required
+                            value={emailInput}
+                            onChange={(e) => setEmailInput(e.target.value)}
+                            placeholder="nama@gmail.com"
+                            className="glass-control w-full min-h-[44px] pl-9 pr-3.5 py-2.5 text-sm rounded-lg bg-white/90 dark:bg-slate-900/80 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                          />
+                        </div>
                       </div>
 
-                      <button
+                      <motion.button
                         type="submit"
+                        whileHover={{ y: -1 }}
+                        whileTap={{ scale: 0.99 }}
                         disabled={loading}
                         className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg shadow-sm shadow-blue-700/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                       >
                         <Mail className="w-4 h-4 shrink-0" aria-hidden="true" />
                         <span>
-                          {loading && loadingMode === 'otp-send'
-                            ? 'Menghantar kod...'
-                            : 'Hantar Kod ke E-mel DELIMa'}
+                          {loading && loadingMode === 'reset'
+                            ? 'Menghantar pautan...'
+                            : 'Hantar Pautan Tetap Semula'}
+                        </span>
+                      </motion.button>
+
+                      <button
+                        type="button"
+                        onClick={() => switchView('signin')}
+                        className="w-full inline-flex items-center justify-center gap-1.5 text-xs text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 py-1"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Kembali ke Log Masuk</span>
+                      </button>
+                    </form>
+                  ) : authView === 'signup' ? (
+                    <form onSubmit={handleSignUpSubmit} className="space-y-3">
+                      <div>
+                        <label
+                          htmlFor="signup-name"
+                          className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                        >
+                          Nama Penuh
+                        </label>
+                        <div className="relative">
+                          <UserIcon className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                          <input
+                            id="signup-name"
+                            type="text"
+                            autoComplete="name"
+                            required
+                            maxLength={120}
+                            value={fullName}
+                            onChange={(e) => setFullName(e.target.value)}
+                            placeholder="Contoh: Cikgu Norazlina"
+                            className="glass-control w-full min-h-[44px] pl-9 pr-3.5 py-2.5 text-sm rounded-lg bg-white/90 dark:bg-slate-900/80 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="signup-email"
+                          className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                        >
+                          Alamat E-mel (Sebarang e-mel)
+                        </label>
+                        <div className="relative">
+                          <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                          <input
+                            id="signup-email"
+                            type="email"
+                            autoComplete="email"
+                            required
+                            value={emailInput}
+                            onChange={(e) => setEmailInput(e.target.value)}
+                            placeholder="nama@gmail.com"
+                            className="glass-control w-full min-h-[44px] pl-9 pr-3.5 py-2.5 text-sm rounded-lg bg-white/90 dark:bg-slate-900/80 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="signup-password"
+                          className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                        >
+                          Kata Laluan
+                        </label>
+                        <div className="relative">
+                          <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                          <input
+                            id="signup-password"
+                            type={showPassword ? 'text' : 'password'}
+                            autoComplete="new-password"
+                            required
+                            minLength={8}
+                            value={passwordInput}
+                            onChange={(e) => setPasswordInput(e.target.value)}
+                            placeholder="Minimum 8 aksara"
+                            className="glass-control w-full min-h-[44px] pl-9 pr-10 py-2.5 text-sm rounded-lg bg-white/90 dark:bg-slate-900/80 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword((s) => !s)}
+                            aria-label={showPassword ? 'Sembunyikan kata laluan' : 'Tunjuk kata laluan'}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                          >
+                            {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="signup-password-confirm"
+                          className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                        >
+                          Sahkan Kata Laluan
+                        </label>
+                        <div className="relative">
+                          <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                          <input
+                            id="signup-password-confirm"
+                            type={showPassword ? 'text' : 'password'}
+                            autoComplete="new-password"
+                            required
+                            minLength={8}
+                            value={confirmPasswordInput}
+                            onChange={(e) => setConfirmPasswordInput(e.target.value)}
+                            placeholder="Ulang kata laluan"
+                            className="glass-control w-full min-h-[44px] pl-9 pr-3.5 py-2.5 text-sm rounded-lg bg-white/90 dark:bg-slate-900/80 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                          />
+                        </div>
+                      </div>
+
+                      <motion.button
+                        type="submit"
+                        whileHover={{ y: -1 }}
+                        whileTap={{ scale: 0.99 }}
+                        disabled={loading}
+                        className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg shadow-sm shadow-blue-700/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                      >
+                        <UserPlus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>
+                          {loading && loadingMode === 'signup'
+                            ? 'Mendaftarkan akaun...'
+                            : 'Daftar & Masuk'}
+                        </span>
+                      </motion.button>
+                    </form>
+                  ) : (
+                    <form onSubmit={handleSignInSubmit} className="space-y-3.5">
+                      <div>
+                        <label
+                          htmlFor="signin-email"
+                          className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                        >
+                          Alamat E-mel
+                        </label>
+                        <div className="relative">
+                          <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                          <input
+                            id="signin-email"
+                            type="email"
+                            autoComplete="email"
+                            required
+                            value={emailInput}
+                            onChange={(e) => setEmailInput(e.target.value)}
+                            placeholder="nama@gmail.com"
+                            className="glass-control w-full min-h-[44px] pl-9 pr-3.5 py-2.5 text-sm rounded-lg bg-white/90 dark:bg-slate-900/80 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between mb-1">
+                          <label
+                            htmlFor="signin-password"
+                            className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                          >
+                            Kata Laluan
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => switchView('forgot')}
+                            className="text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:underline underline-offset-2"
+                          >
+                            Lupa kata laluan?
+                          </button>
+                        </div>
+                        <div className="relative">
+                          <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                          <input
+                            id="signin-password"
+                            type={showPassword ? 'text' : 'password'}
+                            autoComplete="current-password"
+                            required
+                            value={passwordInput}
+                            onChange={(e) => setPasswordInput(e.target.value)}
+                            placeholder="Masukkan kata laluan"
+                            className="glass-control w-full min-h-[44px] pl-9 pr-10 py-2.5 text-sm rounded-lg bg-white/90 dark:bg-slate-900/80 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword((s) => !s)}
+                            aria-label={showPassword ? 'Sembunyikan kata laluan' : 'Tunjuk kata laluan'}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                          >
+                            {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <motion.button
+                        type="submit"
+                        whileHover={{ y: -1 }}
+                        whileTap={{ scale: 0.99 }}
+                        disabled={loading}
+                        className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg shadow-sm shadow-blue-700/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+                      >
+                        <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>
+                          {loading && loadingMode === 'signin'
+                            ? 'Mengesahkan...'
+                            : 'Log Masuk'}
+                        </span>
+                      </motion.button>
+                    </form>
+                  )}
+
+                  {!passwordRecoveryMode && authView !== 'forgot' && (
+                    <div className="space-y-2.5 pt-1">
+                      <div className="relative flex items-center">
+                        <div className="flex-1 border-t border-slate-200/80 dark:border-slate-700/70" />
+                        <span className="px-2.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          atau
+                        </span>
+                        <div className="flex-1 border-t border-slate-200/80 dark:border-slate-700/70" />
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={onGoogleSignIn}
+                        disabled={loading}
+                        className="glass-control w-full min-h-[42px] py-2 px-3 inline-flex items-center justify-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white bg-white/80 dark:bg-slate-800/60 hover:bg-slate-100/90 dark:hover:bg-slate-800 border border-slate-200/90 dark:border-slate-700/70 rounded-lg transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                      >
+                        <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                          <path
+                            fill="#4285F4"
+                            d="M23.49 12.27c0-.79-.07-1.55-.2-2.27H12v4.3h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.64Z"
+                          />
+                          <path
+                            fill="#34A853"
+                            d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24Z"
+                          />
+                          <path
+                            fill="#FBBC05"
+                            d="M5.28 14.29A7.19 7.19 0 0 1 4.9 12c0-.79.14-1.57.38-2.29v-3.1H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.39l4-3.1Z"
+                          />
+                          <path
+                            fill="#EA4335"
+                            d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.61l4 3.1C6.23 6.87 8.88 4.76 12 4.76Z"
+                          />
+                        </svg>
+                        <span>
+                          {loading && loadingMode === 'google'
+                            ? 'Mengalihkan ke Google...'
+                            : 'Teruskan dengan Google (Pilihan)'}
                         </span>
                       </button>
-                      <p className="text-[11px] text-center text-slate-500 dark:text-slate-400">
-                        Sesuai jika pop-up Google disekat pada pelayar atau telefon.
-                      </p>
-                    </form>
+                    </div>
                   )}
                 </>
               )}
 
-              <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 space-y-2.5">
-                <div className="space-y-0.5">
-                  <p>Peranan akses disahkan secara automatik:</p>
-                  <p>Admin (Ketua Panitia) · Guru PSV (Editor) · Lihat Sahaja (Pentadbir)</p>
-                </div>
-
-                {supabaseReady && (
-                  <button
-                    type="button"
-                    onClick={() => onGoogleSignIn('admin')}
-                    disabled={loading}
-                    className="glass-control w-full py-2 px-3 inline-flex items-center justify-center gap-2 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white bg-slate-100/80 dark:bg-slate-800/60 hover:bg-slate-200/80 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-700/70 rounded-lg transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-                  >
-                    <KeyRound className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>
-                      {loading && loadingMode === 'admin'
-                        ? 'Mengalihkan Admin Utama...'
-                        : 'Akses Admin Utama (Pemilik Aplikasi Sahaja)'}
-                    </span>
-                  </button>
-                )}
+              <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 space-y-0.5">
+                <p>Guna mana-mana alamat e-mel (Gmail, Yahoo, Outlook, dll.).</p>
+                <p>Admin (Ketua Panitia) · Guru PSV (Editor) · Lihat Sahaja</p>
               </div>
             </div>
           </SpotlightCard>
@@ -606,7 +897,7 @@ export function LoginScreen({
 
       <footer className="relative z-10 w-full max-w-6xl mx-auto px-6 py-5 text-xs text-slate-600 dark:text-slate-300 border-t border-slate-200/70 dark:border-slate-700/60 flex flex-col sm:flex-row items-center justify-between gap-2">
         <span>Pengurusan Unit Seni Visual · PTE SMK Salaping, Kota Marudu</span>
-        <span>Hanya akaun DELIMa (@{DELIMA_DOMAIN}) dilindungi RLS Supabase</span>
+        <span>Dilindungi pengesahan & polisi keselamatan Supabase</span>
       </footer>
     </div>
   );

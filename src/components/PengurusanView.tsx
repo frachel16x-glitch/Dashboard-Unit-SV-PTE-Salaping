@@ -317,7 +317,7 @@ export function PengurusanView({
                 Senarai Pengguna & Peranan Akses
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Hanya akaun rasmi DELIMa (@moe-dl.edu.my) dan Admin Utama dibenarkan log masuk secara terus. Pengguna baharu bermula sebagai &ldquo;Lihat Sahaja&rdquo; sehingga dinaik taraf oleh Admin.
+                Mana-mana e-mel yang sah boleh mendaftar dan log masuk. Pengguna baharu bermula sebagai &ldquo;Lihat Sahaja&rdquo; sehingga dinaik taraf oleh Admin.
               </p>
             </div>
           </div>
@@ -340,7 +340,7 @@ export function PengurusanView({
                     Nama Pengguna
                   </th>
                   <th className="px-5 py-3 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                    E-mel DELIMa / Google
+                    E-mel Akaun
                   </th>
                   <th className="px-5 py-3 text-xs font-semibold text-slate-600 dark:text-slate-300">
                     Peranan Semasa

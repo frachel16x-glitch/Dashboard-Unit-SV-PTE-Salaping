@@ -5,10 +5,10 @@
 -- Cara pasang:
 -- 1. Buka Supabase Dashboard -> SQL Editor -> New Query
 -- 2. Tampal keseluruhan fail ini dan klik "Run"
--- 3. Di Supabase Dashboard -> Authentication -> Providers -> Google:
---    Aktifkan Google OAuth dan masukkan Redirect URL aplikasi anda
--- 4. (Pilihan) Email OTP / Magic Link sudah aktif secara lalai untuk @moe-dl.edu.my
--- 5. Tambah VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY pada panel Secrets
+-- 3. Log masuk E-mel & Kata Laluan aktif secara lalai untuk mana-mana e-mel sah
+--    (Pilihan: matikan "Confirm email" di Authentication -> Providers -> Email untuk daftar & masuk segera)
+-- 4. (Pilihan) Aktifkan Google OAuth di Authentication -> Providers -> Google jika perlu
+-- 5. Tambah VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY (Publishable/Anon key) pada Secrets / Env Vars
 -- ============================================================================
 
 -- 1. Jadual Profil Pengguna & Peranan RBAC
@@ -127,17 +127,17 @@ CREATE INDEX IF NOT EXISTS idx_kewangan_school_year ON public.kewangan (school_c
 CREATE INDEX IF NOT EXISTS idx_aktiviti_log_school_created ON public.aktiviti_log (school_code, created_at DESC);
 
 -- ============================================================================
--- Fungsi Pembantu Keselamatan (DELIMa @moe-dl.edu.my + Admin Utama Pemilik)
+-- Fungsi Pembantu Keselamatan (Mana-mana E-mel Sah + Admin Utama Pemilik)
 -- ============================================================================
 
-CREATE OR REPLACE FUNCTION public.is_delima_email(input_email text)
+CREATE OR REPLACE FUNCTION public.is_valid_email(input_email text)
 RETURNS boolean
 LANGUAGE sql
 IMMUTABLE
 AS $$
   SELECT input_email IS NOT NULL
-    AND char_length(trim(input_email)) BETWEEN 15 AND 200
-    AND lower(trim(input_email)) ~ '^[^@\s]+@moe-dl\.edu\.my$';
+    AND char_length(trim(input_email)) BETWEEN 5 AND 200
+    AND lower(trim(input_email)) ~ '^[^@\s]+@[^@\s]+\.[^@\s]{2,}$';
 $$;
 
 CREATE OR REPLACE FUNCTION public.is_bootstrapped_admin()
@@ -168,10 +168,7 @@ AS $$
     FROM auth.users u
     WHERE u.id = auth.uid()
       AND u.email_confirmed_at IS NOT NULL
-      AND (
-        public.is_delima_email(u.email)
-        OR lower(trim(u.email)) = 'frachel16x@gmail.com'
-      )
+      AND public.is_valid_email(u.email)
   );
 $$;
 
@@ -277,7 +274,7 @@ BEGIN
 END;
 $$;
 
--- Cipta profil secara automatik apabila akaun DELIMa / Admin Utama mendaftar
+-- Cipta profil secara automatik apabila mana-mana akaun e-mel sah mendaftar
 CREATE OR REPLACE FUNCTION public.handle_new_auth_user()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -292,8 +289,7 @@ DECLARE
 BEGIN
   v_email := lower(trim(COALESCE(NEW.email, '')));
 
-  -- Abaikan akaun bukan DELIMa & bukan Admin Utama (tiada profil dicipta)
-  IF NOT (public.is_delima_email(v_email) OR v_email = 'frachel16x@gmail.com') THEN
+  IF NOT public.is_valid_email(v_email) THEN
     RETURN NEW;
   END IF;
 
@@ -380,7 +376,7 @@ CREATE POLICY profiles_insert ON public.profiles
     AND lower(trim(email)) = lower(trim(COALESCE(auth.jwt() ->> 'email', '')))
     AND (
       (public.is_bootstrapped_admin() AND role = 'admin')
-      OR (public.is_delima_email(email) AND role = 'lihat')
+      OR (public.is_valid_email(email) AND role = 'lihat')
     )
   );
 

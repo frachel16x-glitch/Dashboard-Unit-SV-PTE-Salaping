@@ -29,7 +29,7 @@ import { GenericDataTable } from './components/GenericDataTable';
 import { GenericFormModal } from './components/GenericFormModal';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { KewanganSummaryAndChart } from './components/KewanganSummaryAndChart';
-import { LoginScreen } from './components/LoginScreen';
+import { LoginScreen, type AuthLoadingMode } from './components/LoginScreen';
 import { PREMIUM_EASE } from './components/MotionPrimitives';
 import { PengurusanView } from './components/PengurusanView';
 import { RingkasanView } from './components/RingkasanView';
@@ -67,9 +67,8 @@ import {
   updateRecord,
 } from './services/panitiaService';
 import {
-  DELIMA_DOMAIN,
-  isAllowedPortalEmail,
   isBootstrapAdminEmail,
+  isValidEmail,
   normalizeEmail,
   sanitizeHttpUrl,
   SCHOOL_CODE,
@@ -105,9 +104,8 @@ function DashboardApp() {
   const [currentUser, setCurrentUser] = useState<PortalUser | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
-  const [authLoadingMode, setAuthLoadingMode] = useState<
-    'delima' | 'admin' | 'otp-send' | 'otp-verify' | null
-  >(null);
+  const [authLoadingMode, setAuthLoadingMode] = useState<AuthLoadingMode>(null);
+  const [passwordRecoveryMode, setPasswordRecoveryMode] = useState(false);
   const [authError, setAuthError] = useState<AuthErrorDetail | null>(null);
   const [asyncError, setAsyncError] = useState<Error | null>(null);
 
@@ -229,7 +227,7 @@ function DashboardApp() {
 
       const mapped = mapSupabaseUser(session.user);
 
-      // Sahkan e-mel dan kuat kuasakan polisi akaun DELIMa (@moe-dl.edu.my) sebelum akses data
+      // Sahkan e-mel akaun sebelum membenarkan akses data
       if (!mapped.emailVerified) {
         setCurrentUser(null);
         setUserProfile(null);
@@ -237,25 +235,23 @@ function DashboardApp() {
         setDataLoading(false);
         setAuthError({
           title: 'E-mel Akaun Belum Disahkan',
-          message: `Akaun "${mapped.email || 'tidak diketahui'}" belum mempunyai pengesahan e-mel.`,
-          hint: `Sila log masuk menggunakan akaun rasmi DELIMa (@${DELIMA_DOMAIN}) yang aktif.`,
+          message: `Akaun "${mapped.email || 'tidak diketahui'}" belum disahkan.`,
+          hint: 'Sila buka peti masuk (atau folder Spam) e-mel anda dan klik pautan pengesahan terlebih dahulu.',
           code: 'policy/email-unverified',
         });
         await client.auth.signOut().catch(() => undefined);
         return;
       }
 
-      if (!isAllowedPortalEmail(mapped.email)) {
-        const rejectedEmail = mapped.email || 'tidak diketahui';
+      if (!isValidEmail(mapped.email)) {
         setCurrentUser(null);
         setUserProfile(null);
         setAuthReady(true);
         setDataLoading(false);
         setAuthError({
-          title: 'Akses Terhad kepada Akaun DELIMa',
-          message: `E-mel "${rejectedEmail}" tidak dibenarkan log masuk secara terus ke portal ini.`,
-          hint: `Sila gunakan e-mel rasmi DELIMa KPM yang berakhir dengan @${DELIMA_DOMAIN} (contoh: g-12345678@${DELIMA_DOMAIN}).`,
-          code: 'policy/delima-only',
+          title: 'Alamat E-mel Tidak Sah',
+          message: 'Akaun ini tidak mempunyai alamat e-mel yang sah.',
+          code: 'policy/invalid-email',
         });
         await client.auth.signOut().catch(() => undefined);
         return;
@@ -301,7 +297,13 @@ function DashboardApp() {
 
     const {
       data: { subscription },
-    } = client.auth.onAuthStateChange((_event, session) => {
+    } = client.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setPasswordRecoveryMode(true);
+        setAuthError(null);
+        setAuthReady(true);
+        return;
+      }
       void handleSession(session);
     });
 
@@ -465,58 +467,25 @@ function DashboardApp() {
   const academicYearLabel =
     selectedYear === 'all' ? 'Semua Tahun' : String(selectedYear);
 
-  const handleGoogleSignIn = async (mode: 'delima' | 'admin' = 'delima') => {
-    if (!supabase) return;
-    setAuthLoading(true);
-    setAuthLoadingMode(mode);
-    setAuthError(null);
-    try {
-      const queryParams: Record<string, string> = {
-        prompt: 'select_account',
-        ...(mode === 'delima' ? { hd: DELIMA_DOMAIN } : {}),
-      };
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: window.location.origin,
-          queryParams,
-        },
-      });
-      if (error) {
-        setAuthError(formatSupabaseAuthError(error));
-        setAuthLoading(false);
-        setAuthLoadingMode(null);
-      }
-    } catch (err) {
-      setAuthError(formatSupabaseAuthError(err));
-      setAuthLoading(false);
-      setAuthLoadingMode(null);
-    }
-  };
-
-  const handleSendEmailOtp = async (rawEmail: string): Promise<boolean> => {
+  const handlePasswordSignIn = async (rawEmail: string, password: string): Promise<boolean> => {
     if (!supabase) return false;
     const cleaned = normalizeEmail(rawEmail);
-    if (!isAllowedPortalEmail(cleaned)) {
+    if (!isValidEmail(cleaned)) {
       setAuthError({
-        title: 'Akses Terhad kepada Akaun DELIMa',
-        message: `E-mel "${cleaned}" tidak dibenarkan log masuk secara terus ke portal ini.`,
-        hint: `Sila gunakan e-mel rasmi DELIMa KPM berakhir dengan @${DELIMA_DOMAIN}.`,
-        code: 'policy/delima-only',
+        title: 'Alamat E-mel Tidak Sah',
+        message: 'Sila masukkan alamat e-mel yang sah.',
+        code: 'validation/invalid-email',
       });
       return false;
     }
 
     setAuthLoading(true);
-    setAuthLoadingMode('otp-send');
+    setAuthLoadingMode('signin');
     setAuthError(null);
     try {
-      const { error } = await supabase.auth.signInWithOtp({
+      const { error } = await supabase.auth.signInWithPassword({
         email: cleaned,
-        options: {
-          shouldCreateUser: true,
-          emailRedirectTo: window.location.origin,
-        },
+        password,
       });
       if (error) {
         setAuthError(formatSupabaseAuthError(error));
@@ -532,33 +501,172 @@ function DashboardApp() {
     }
   };
 
-  const handleVerifyEmailOtp = async (rawEmail: string, token: string): Promise<void> => {
-    if (!supabase) return;
+  const handlePasswordSignUp = async (
+    displayName: string,
+    rawEmail: string,
+    password: string
+  ): Promise<'signed-in' | 'confirm-email' | 'error'> => {
+    if (!supabase) return 'error';
     const cleaned = normalizeEmail(rawEmail);
-    if (!isAllowedPortalEmail(cleaned)) {
+    const safeName = displayName.trim().slice(0, 120) || cleaned.split('@')[0] || 'Pengguna PSV';
+
+    if (!isValidEmail(cleaned)) {
       setAuthError({
-        title: 'Akses Terhad kepada Akaun DELIMa',
-        message: `E-mel "${cleaned}" tidak dibenarkan log masuk secara terus.`,
-        code: 'policy/delima-only',
+        title: 'Alamat E-mel Tidak Sah',
+        message: 'Sila masukkan alamat e-mel yang sah.',
+        code: 'validation/invalid-email',
       });
-      return;
+      return 'error';
+    }
+    if (password.length < 8) {
+      setAuthError({
+        title: 'Kata Laluan Terlalu Pendek',
+        message: 'Kata laluan mestilah sekurang-kurangnya 8 aksara.',
+        code: 'validation/weak-password',
+      });
+      return 'error';
     }
 
     setAuthLoading(true);
-    setAuthLoadingMode('otp-verify');
+    setAuthLoadingMode('signup');
     setAuthError(null);
     try {
-      const { error } = await supabase.auth.verifyOtp({
+      const { data, error } = await supabase.auth.signUp({
         email: cleaned,
-        token: token.trim(),
-        type: 'email',
+        password,
+        options: {
+          emailRedirectTo: window.location.origin,
+          data: {
+            full_name: safeName,
+            name: safeName,
+          },
+        },
       });
       if (error) {
         setAuthError(formatSupabaseAuthError(error));
+        return 'error';
+      }
+      if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        setAuthError({
+          title: 'E-mel Sudah Berdaftar',
+          message: 'Akaun untuk alamat e-mel ini telah wujud.',
+          hint: 'Sila tukar ke tab "Log Masuk" atau klik "Lupa kata laluan?".',
+          code: 'user_already_exists',
+        });
+        return 'error';
+      }
+      return data.session ? 'signed-in' : 'confirm-email';
+    } catch (err) {
+      setAuthError(formatSupabaseAuthError(err));
+      return 'error';
+    } finally {
+      setAuthLoading(false);
+      setAuthLoadingMode(null);
+    }
+  };
+
+  const handlePasswordResetRequest = async (rawEmail: string): Promise<boolean> => {
+    if (!supabase) return false;
+    const cleaned = normalizeEmail(rawEmail);
+    if (!isValidEmail(cleaned)) {
+      setAuthError({
+        title: 'Alamat E-mel Tidak Sah',
+        message: 'Sila masukkan alamat e-mel yang sah.',
+        code: 'validation/invalid-email',
+      });
+      return false;
+    }
+
+    setAuthLoading(true);
+    setAuthLoadingMode('reset');
+    setAuthError(null);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(cleaned, {
+        redirectTo: window.location.origin,
+      });
+      if (error) {
+        setAuthError(formatSupabaseAuthError(error));
+        return false;
+      }
+      return true;
+    } catch (err) {
+      setAuthError(formatSupabaseAuthError(err));
+      return false;
+    } finally {
+      setAuthLoading(false);
+      setAuthLoadingMode(null);
+    }
+  };
+
+  const handleUpdateRecoveryPassword = async (newPassword: string): Promise<boolean> => {
+    if (!supabase) return false;
+    if (newPassword.length < 8) {
+      setAuthError({
+        title: 'Kata Laluan Terlalu Pendek',
+        message: 'Kata laluan baharu mestilah sekurang-kurangnya 8 aksara.',
+        code: 'validation/weak-password',
+      });
+      return false;
+    }
+
+    setAuthLoading(true);
+    setAuthLoadingMode('recovery');
+    setAuthError(null);
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) {
+        setAuthError(formatSupabaseAuthError(error));
+        return false;
+      }
+      setPasswordRecoveryMode(false);
+      const { data } = await supabase.auth.getSession();
+      if (data.session?.user) {
+        const mapped = mapSupabaseUser(data.session.user);
+        setCurrentUser(mapped);
+        const profile = await ensureUserProfile(mapped);
+        setUserProfile(profile);
+      }
+      showToast('Kata laluan berjaya dikemas kini.');
+      return true;
+    } catch (err) {
+      setAuthError(formatSupabaseAuthError(err));
+      return false;
+    } finally {
+      setAuthLoading(false);
+      setAuthLoadingMode(null);
+    }
+  };
+
+  const handleCancelRecovery = async () => {
+    setPasswordRecoveryMode(false);
+    setAuthError(null);
+    if (supabase) {
+      await supabase.auth.signOut().catch(() => undefined);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    if (!supabase) return;
+    setAuthLoading(true);
+    setAuthLoadingMode('google');
+    setAuthError(null);
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: window.location.origin,
+          queryParams: {
+            prompt: 'select_account',
+          },
+        },
+      });
+      if (error) {
+        setAuthError(formatSupabaseAuthError(error));
+        setAuthLoading(false);
+        setAuthLoadingMode(null);
       }
     } catch (err) {
       setAuthError(formatSupabaseAuthError(err));
-    } finally {
       setAuthLoading(false);
       setAuthLoadingMode(null);
     }
@@ -674,20 +782,24 @@ function DashboardApp() {
     );
   }
 
-  if (!currentUser) {
+  if (!currentUser || passwordRecoveryMode) {
     return (
       <LoginScreen
         supabaseReady={isSupabaseConfigured}
         loading={authLoading}
         loadingMode={authLoadingMode}
+        passwordRecoveryMode={passwordRecoveryMode}
         errorDetail={authError}
         darkMode={darkMode}
         glassMode={glassMode}
         onToggleDark={() => setDarkMode((d) => !d)}
         onToggleGlass={() => setGlassMode((g) => !g)}
+        onPasswordSignIn={handlePasswordSignIn}
+        onPasswordSignUp={handlePasswordSignUp}
+        onPasswordResetRequest={handlePasswordResetRequest}
+        onUpdateRecoveryPassword={handleUpdateRecoveryPassword}
+        onCancelRecovery={handleCancelRecovery}
         onGoogleSignIn={handleGoogleSignIn}
-        onSendEmailOtp={handleSendEmailOtp}
-        onVerifyEmailOtp={handleVerifyEmailOtp}
         onClearError={() => setAuthError(null)}
       />
     );
