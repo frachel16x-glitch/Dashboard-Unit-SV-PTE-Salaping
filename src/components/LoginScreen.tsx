@@ -19,7 +19,11 @@ import {
   User as UserIcon,
   UserPlus,
 } from 'lucide-react';
-import { supabaseConfigIssue, type AuthErrorDetail } from '../lib/supabase';
+import {
+  supabaseConfigIssue,
+  supabaseConfigStatus,
+  type AuthErrorDetail,
+} from '../lib/supabase';
 import { isValidEmail, normalizeEmail } from '../types/panitia';
 import { PREMIUM_EASE, SpotlightCard } from './MotionPrimitives';
 import { SchoolBadge } from './SchoolBadge';
@@ -384,12 +388,34 @@ export function LoginScreen({
                       <p>
                         Tambah pemboleh ubah berikut melalui panel <strong>Secrets / Environment Variables</strong> (AI Studio, Vercel, atau Netlify):
                       </p>
-                      <div className="font-mono text-[11px] bg-white/75 dark:bg-slate-900/65 border border-amber-200/80 dark:border-amber-800/70 rounded-lg px-3 py-2 space-y-0.5">
-                        <p>VITE_SUPABASE_URL</p>
-                        <p>VITE_SUPABASE_ANON_KEY</p>
+                      <div className="font-mono text-[11px] bg-white/75 dark:bg-slate-900/65 border border-amber-200/80 dark:border-amber-800/70 rounded-lg px-3 py-2 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span>VITE_SUPABASE_URL</span>
+                          <span
+                            className={`font-sans text-[10px] font-semibold ${
+                              supabaseConfigStatus.hasValidUrl
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-amber-700 dark:text-amber-300'
+                            }`}
+                          >
+                            {supabaseConfigStatus.hasValidUrl ? '✓ Dikesan' : 'Belum diisi'}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span>VITE_SUPABASE_ANON_KEY</span>
+                          <span
+                            className={`font-sans text-[10px] font-semibold ${
+                              supabaseConfigStatus.hasValidKey
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-amber-700 dark:text-amber-300'
+                            }`}
+                          >
+                            {supabaseConfigStatus.hasValidKey ? '✓ Dikesan' : 'Belum diisi'}
+                          </span>
+                        </div>
                       </div>
                       <p className="text-[11px] text-amber-900/90 dark:text-amber-200/90">
-                        Gunakan <strong>Publishable Key</strong> (<span className="font-mono">sb_publishable_…</span>) atau kunci <strong>anon public</strong>, dan jalankan <span className="font-mono">supabase/schema.sql</span> di <strong>SQL Editor</strong> Supabase.
+                        Turut mengesan automatik <span className="font-mono">VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY</span>, <span className="font-mono">NEXT_PUBLIC_SUPABASE_*</span> (Vercel), dan <span className="font-mono">SUPABASE_URL</span> / <span className="font-mono">SUPABASE_ANON_KEY</span> (Netlify). Selepas simpan, buat <strong>Redeploy (tanpa cache)</strong>.
                       </p>
                       {currentOrigin && (
                         <button

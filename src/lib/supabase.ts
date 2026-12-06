@@ -5,16 +5,37 @@ import {
   type PortalUser,
 } from '../types/panitia';
 
-const rawUrl = (import.meta.env.VITE_SUPABASE_URL ?? '').trim();
-const rawAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim();
+declare const __APP_SUPABASE_URL__: string | undefined;
+declare const __APP_SUPABASE_ANON_KEY__: string | undefined;
+declare const __APP_SUPABASE_SECRET_KEY_BLOCKED__: boolean | undefined;
 
-function isValidSupabaseUrl(url: string): boolean {
-  if (!url || url.includes('YOUR_PROJECT_REF')) return false;
+function cleanEnvValue(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  let val = raw.trim();
+  if (
+    (val.startsWith('"') && val.endsWith('"')) ||
+    (val.startsWith("'") && val.endsWith("'"))
+  ) {
+    val = val.slice(1, -1).trim();
+  }
+  return val;
+}
+
+function normalizeSupabaseUrl(raw: string): string {
+  const cleaned = cleanEnvValue(raw);
+  if (!cleaned || cleaned.includes('YOUR_PROJECT_REF')) return '';
+  const withScheme =
+    !/^https?:\/\//i.test(cleaned) &&
+    /^[a-z0-9-]+\.supabase\.(co|in|net)(\/.*)?$/i.test(cleaned)
+      ? `https://${cleaned}`
+      : cleaned;
   try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    const parsed = new URL(withScheme);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:'
+      ? parsed.origin
+      : '';
   } catch {
-    return false;
+    return '';
   }
 }
 
@@ -25,7 +46,10 @@ function isForbiddenSecretKey(key: string): boolean {
   if (parts.length === 3 && parts[0].startsWith('eyJ')) {
     try {
       const normalized = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-      const padded = normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), '=');
+      const padded = normalized.padEnd(
+        normalized.length + ((4 - (normalized.length % 4)) % 4),
+        '='
+      );
       const payload = JSON.parse(atob(padded)) as { role?: unknown };
       return payload?.role === 'service_role';
     } catch {
@@ -35,15 +59,38 @@ function isForbiddenSecretKey(key: string): boolean {
   return false;
 }
 
+const rawUrl = normalizeSupabaseUrl(
+  typeof __APP_SUPABASE_URL__ === 'string' ? __APP_SUPABASE_URL__ : ''
+);
+const candidateKey = cleanEnvValue(
+  typeof __APP_SUPABASE_ANON_KEY__ === 'string' ? __APP_SUPABASE_ANON_KEY__ : ''
+);
+const runtimeSecretBlocked = isForbiddenSecretKey(candidateKey);
+const buildSecretBlocked =
+  typeof __APP_SUPABASE_SECRET_KEY_BLOCKED__ === 'boolean'
+    ? __APP_SUPABASE_SECRET_KEY_BLOCKED__
+    : false;
+const rawAnonKey =
+  !runtimeSecretBlocked &&
+  candidateKey.length > 20 &&
+  !candidateKey.includes('YOUR_SUPABASE_ANON_KEY')
+    ? candidateKey
+    : '';
+
 export type SupabaseConfigIssue = 'missing' | 'secret_key' | null;
 
-export const supabaseConfigIssue: SupabaseConfigIssue = isForbiddenSecretKey(rawAnonKey)
-  ? 'secret_key'
-  : isValidSupabaseUrl(rawUrl) &&
-      rawAnonKey.length > 20 &&
-      !rawAnonKey.includes('YOUR_SUPABASE_ANON_KEY')
-    ? null
-    : 'missing';
+export const supabaseConfigStatus = {
+  hasValidUrl: rawUrl.length > 0,
+  hasValidKey: rawAnonKey.length > 20,
+  secretKeyBlocked: !rawAnonKey && (buildSecretBlocked || runtimeSecretBlocked),
+} as const;
+
+export const supabaseConfigIssue: SupabaseConfigIssue =
+  supabaseConfigStatus.secretKeyBlocked
+    ? 'secret_key'
+    : supabaseConfigStatus.hasValidUrl && supabaseConfigStatus.hasValidKey
+      ? null
+      : 'missing';
 
 export const isSupabaseConfigured: boolean = supabaseConfigIssue === null;
 
