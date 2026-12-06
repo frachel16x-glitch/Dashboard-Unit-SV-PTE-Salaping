@@ -1,0 +1,434 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profil dan peranan pengguna Dashboard Panitia PSV SMK Salaping",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "guru", "lihat"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "role", "createdAt", "updatedAt"]
+    },
+    "Murid": {
+      "title": "Murid",
+      "description": "Rekod murid mata pelajaran atau kelab Pendidikan Seni Visual (tanpa No. IC)",
+      "type": "object",
+      "properties": {
+        "nama": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 150
+        },
+        "tingkatan": {
+          "type": "integer",
+          "description": "Tingkatan 1 hingga 5"
+        },
+        "kelas": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "jantina": {
+          "type": "string",
+          "enum": ["Lelaki", "Perempuan"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Aktif", "Kelab dan Bakat", "Berpindah"]
+        },
+        "pencapaianPBD": {
+          "type": "string",
+          "enum": ["Tahap 1", "Tahap 2", "Tahap 3", "Tahap 4", "Tahap 5", "Tahap 6"]
+        },
+        "catatan": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "tahunAkademik": {
+          "type": "integer"
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["SMK_SALAPING"]
+        },
+        "isSample": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "nama",
+        "tingkatan",
+        "kelas",
+        "jantina",
+        "status",
+        "pencapaianPBD",
+        "catatan",
+        "tahunAkademik",
+        "schoolCode",
+        "isSample",
+        "createdBy",
+        "createdByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Guru": {
+      "title": "Guru",
+      "description": "Direktori guru Panitia Pendidikan Seni Visual SMK Salaping",
+      "type": "object",
+      "properties": {
+        "nama": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 150
+        },
+        "jawatan": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "kelasDiajar": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "opsyen": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "noTelefon": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "emel": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 150
+        },
+        "tahunAkademik": {
+          "type": "integer"
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["SMK_SALAPING"]
+        },
+        "isSample": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "nama",
+        "jawatan",
+        "kelasDiajar",
+        "opsyen",
+        "noTelefon",
+        "emel",
+        "tahunAkademik",
+        "schoolCode",
+        "isSample",
+        "createdBy",
+        "createdByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Program": {
+      "title": "Program",
+      "description": "Program dan aktiviti tahunan Panitia PSV",
+      "type": "object",
+      "properties": {
+        "nama": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "tarikhMula": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "tarikhTamat": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "tempat": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "penganjur": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "bajet": {
+          "type": "number"
+        },
+        "perbelanjaanSebenar": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Dirancang", "Sedang berjalan", "Selesai", "Ditunda"]
+        },
+        "guruBertanggungjawab": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 150
+        },
+        "kertasKerjaUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "tahunAkademik": {
+          "type": "integer"
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["SMK_SALAPING"]
+        },
+        "isSample": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "nama",
+        "tarikhMula",
+        "tarikhTamat",
+        "tempat",
+        "penganjur",
+        "bajet",
+        "perbelanjaanSebenar",
+        "status",
+        "guruBertanggungjawab",
+        "kertasKerjaUrl",
+        "tahunAkademik",
+        "schoolCode",
+        "isSample",
+        "createdBy",
+        "createdByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Kewangan": {
+      "title": "Kewangan",
+      "description": "Rekod terimaan dan perbelanjaan PCG / kewangan Panitia PSV",
+      "type": "object",
+      "properties": {
+        "tarikh": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "butiran": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 250
+        },
+        "jenis": {
+          "type": "string",
+          "enum": ["Terimaan", "Belanja"]
+        },
+        "kategori": {
+          "type": "string",
+          "enum": ["Bahan seni", "Program", "Peralatan", "Lain-lain"]
+        },
+        "amaun": {
+          "type": "number"
+        },
+        "noResit": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "tahunAkademik": {
+          "type": "integer"
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["SMK_SALAPING"]
+        },
+        "isSample": {
+          "type": "boolean"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "tarikh",
+        "butiran",
+        "jenis",
+        "kategori",
+        "amaun",
+        "noResit",
+        "tahunAkademik",
+        "schoolCode",
+        "isSample",
+        "createdBy",
+        "createdByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AktivitiLog": {
+      "title": "AktivitiLog",
+      "description": "Log audit ringkas aktiviti tambah, sunting dan padam",
+      "type": "object",
+      "properties": {
+        "tindakan": {
+          "type": "string",
+          "enum": ["Tambah", "Sunting", "Padam", "Import", "Sandaran", "Data Contoh"]
+        },
+        "modul": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "butiran": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "schoolCode": {
+          "type": "string",
+          "enum": ["SMK_SALAPING"]
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["tindakan", "modul", "butiran", "schoolCode", "userId", "userName", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Profil pengguna dan peranan RBAC (admin, guru, lihat)"
+    },
+    "/murid/{muridId}": {
+      "schema": { "$ref": "#/entities/Murid" },
+      "description": "Senarai murid PSV SMK Salaping"
+    },
+    "/guru/{guruId}": {
+      "schema": { "$ref": "#/entities/Guru" },
+      "description": "Direktori guru Panitia PSV SMK Salaping"
+    },
+    "/program/{programId}": {
+      "schema": { "$ref": "#/entities/Program" },
+      "description": "Senarai program dan aktiviti Panitia PSV"
+    },
+    "/kewangan/{kewanganId}": {
+      "schema": { "$ref": "#/entities/Kewangan" },
+      "description": "Rekod transaksi kewangan Panitia PSV"
+    },
+    "/aktiviti_log/{logId}": {
+      "schema": { "$ref": "#/entities/AktivitiLog" },
+      "description": "Log aktiviti pengguna pada papan pemuka"
+    }
+  }
+}

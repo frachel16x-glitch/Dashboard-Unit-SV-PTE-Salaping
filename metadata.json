@@ -1,0 +1,6 @@
+{
+  "name": "Dashboard Pengurusan Panitia PSV — SMK Salaping",
+  "description": "Sistem pengurusan bersepadu Panitia Pendidikan Seni Visual SMK Salaping, Kota Marudu, Sabah bagi pengurusan murid, guru, program dan kewangan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
