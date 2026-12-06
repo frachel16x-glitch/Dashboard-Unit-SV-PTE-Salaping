@@ -24,6 +24,7 @@ import {
   Clock,
   ExternalLink,
   GraduationCap,
+  Layers,
   LayoutDashboard,
   LogOut,
   Moon,
@@ -123,6 +124,11 @@ function DashboardApp() {
     if (typeof window === 'undefined') return false;
     return localStorage.getItem('panitia-psv-theme') === 'dark';
   });
+  const [glassMode, setGlassMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    const saved = localStorage.getItem('panitia-psv-glass');
+    return saved === null ? true : saved === 'on';
+  });
 
   // Firestore Live Collections
   const [muridList, setMuridList] = useState<MuridRecord[]>([]);
@@ -179,6 +185,18 @@ function DashboardApp() {
       localStorage.setItem('panitia-psv-theme', 'light');
     }
   }, [darkMode]);
+
+  // Sync glassy (glassmorphism) mode class on <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    if (glassMode) {
+      root.classList.add('glass-mode');
+      localStorage.setItem('panitia-psv-glass', 'on');
+    } else {
+      root.classList.remove('glass-mode');
+      localStorage.setItem('panitia-psv-glass', 'off');
+    }
+  }, [glassMode]);
 
   // Keyboard shortcut Ctrl+K / Cmd+K for Global Search
   useEffect(() => {
@@ -647,7 +665,9 @@ function DashboardApp() {
         loadingMode={authLoadingMode}
         errorDetail={authError}
         darkMode={darkMode}
+        glassMode={glassMode}
         onToggleDark={() => setDarkMode((d) => !d)}
+        onToggleGlass={() => setGlassMode((g) => !g)}
         onSignIn={handleSignIn}
       />
     );
@@ -667,7 +687,7 @@ function DashboardApp() {
       <TechAiBackdrop variant="dashboard" />
 
       {/* Desktop Left Sidebar */}
-      <aside className="relative z-20 hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-white/76 dark:bg-[#0A101E]/76 backdrop-blur-xl border-r border-slate-200/75 dark:border-slate-700/60 sticky top-0 h-screen no-print">
+      <aside className="glass-sidebar relative z-20 hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-white/76 dark:bg-[#0A101E]/76 backdrop-blur-xl border-r border-slate-200/75 dark:border-slate-700/60 sticky top-0 h-screen no-print transition-colors duration-300">
         {/* Animated studio spectrum top edge */}
         <div className="h-1 w-full studio-spectrum-bar shrink-0" />
 
@@ -743,7 +763,7 @@ function DashboardApp() {
           <button
             type="button"
             onClick={handleSignOut}
-            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 whitespace-nowrap"
+            className="glass-control w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/70 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 whitespace-nowrap"
           >
             <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
             Log Keluar
@@ -754,7 +774,7 @@ function DashboardApp() {
       {/* Main Content Area */}
       <div className="relative z-10 flex-1 min-w-0 flex flex-col">
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 bg-white/72 dark:bg-[#0A101E]/72 backdrop-blur-xl border-b border-slate-200/75 dark:border-slate-700/60 no-print">
+        <header className="glass-header sticky top-0 z-30 bg-white/72 dark:bg-[#0A101E]/72 backdrop-blur-xl border-b border-slate-200/75 dark:border-slate-700/60 no-print transition-colors duration-300">
           <div className="lg:hidden h-1 w-full studio-spectrum-bar" />
           <div className="px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
             {/* Left: Mobile Brand / Desktop Breadcrumb */}
@@ -778,11 +798,11 @@ function DashboardApp() {
                 type="button"
                 onClick={() => setSearchModalOpen(true)}
                 aria-label="Buka carian global"
-                className="inline-flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 hover:border-blue-300 dark:hover:border-blue-700 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 whitespace-nowrap"
+                className="glass-control inline-flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700 hover:border-blue-300 dark:hover:border-blue-700 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 whitespace-nowrap"
               >
                 <Search className="w-3.5 h-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Carian Global</span>
-                <kbd className="hidden md:inline text-[10px] font-mono text-slate-400 dark:text-slate-500 ml-1">
+                <kbd className="hidden md:inline text-[10px] font-mono text-slate-500 dark:text-slate-400 ml-1">
                   Ctrl K
                 </kbd>
               </button>
@@ -799,7 +819,7 @@ function DashboardApp() {
                       e.target.value === 'all' ? 'all' : Number(e.target.value)
                     )
                   }
-                  className="min-h-[36px] px-2.5 py-1.5 text-xs font-medium rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  className="glass-control min-h-[36px] px-2.5 py-1.5 text-xs font-medium rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                 >
                   {ACADEMIC_YEARS.map((yr) => (
                     <option key={yr} value={String(yr)}>
@@ -812,9 +832,25 @@ function DashboardApp() {
 
               <button
                 type="button"
+                onClick={() => setGlassMode((g) => !g)}
+                aria-pressed={glassMode}
+                aria-label={glassMode ? 'Tukar ke mod klasik' : 'Tukar ke mod kaca (glassy)'}
+                title={glassMode ? 'Mod Kaca aktif — klik untuk mod klasik' : 'Aktifkan Mod Kaca (Glassy)'}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 whitespace-nowrap ${
+                  glassMode
+                    ? 'glass-control text-blue-700 dark:text-blue-300 border-blue-300/80 dark:border-blue-500/50'
+                    : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="hidden md:inline">{glassMode ? 'Kaca' : 'Klasik'}</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setDarkMode((d) => !d)}
                 aria-label={darkMode ? 'Tukar ke tema cerah' : 'Tukar ke tema gelap'}
-                className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                className="glass-control p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
               >
                 {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>

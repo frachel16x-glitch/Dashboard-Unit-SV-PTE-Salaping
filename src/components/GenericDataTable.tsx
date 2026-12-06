@@ -212,7 +212,7 @@ export function GenericDataTable<T extends BaseAuditFields>({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={config.searchPlaceholder}
-            className="w-full min-h-[40px] pl-9 pr-3 py-2 text-sm rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className="glass-control w-full min-h-[40px] pl-9 pr-3 py-2 text-sm rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
           />
         </div>
 
@@ -228,7 +228,7 @@ export function GenericDataTable<T extends BaseAuditFields>({
                 onChange={(e) =>
                   setFilterValues((prev) => ({ ...prev, [filter.key]: e.target.value }))
                 }
-                className="w-full min-h-[40px] px-3 py-2 text-sm rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                className="glass-control w-full min-h-[40px] px-3 py-2 text-sm rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
               >
                 <option value="__all__">{filter.allLabel}</option>
                 {filter.options.map((opt) => (

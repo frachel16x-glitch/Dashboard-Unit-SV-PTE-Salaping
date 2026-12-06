@@ -44,15 +44,22 @@ export function TechAiBackdrop({ variant = 'dashboard' }: TechAiBackdropProps) {
         />
       )}
 
+      {/* Subtle ambient caustic glows visible under Mod Kaca (Glassy) */}
+      <div className="glass-caustics absolute inset-0 overflow-hidden">
+        <div className="absolute -top-28 -left-24 w-[38rem] h-[38rem] rounded-full bg-blue-500/18 dark:bg-blue-500/24 blur-[110px]" />
+        <div className="absolute top-1/4 -right-28 w-[34rem] h-[34rem] rounded-full bg-fuchsia-500/14 dark:bg-fuchsia-500/20 blur-[120px]" />
+        <div className="absolute -bottom-32 left-1/3 w-[32rem] h-[32rem] rounded-full bg-emerald-400/12 dark:bg-cyan-400/16 blur-[110px]" />
+      </div>
+
       {/* Subtle architectural precision grid overlay */}
       <div className="absolute inset-0 tech-grid-overlay opacity-55 dark:opacity-45" />
 
       {/* Measured radial readability scrim preserving perimeter sculptural details */}
       <div
-        className={`absolute inset-0 transition-colors duration-500 ${
+        className={`absolute inset-0 transition-all duration-500 ${
           isHero
-            ? 'bg-gradient-to-b from-white/30 via-slate-50/20 to-white/45 dark:from-[#050914]/25 dark:via-[#050914]/15 dark:to-[#050914]/55'
-            : 'bg-gradient-to-br from-white/42 via-slate-50/48 to-white/38 dark:from-[#050914]/42 dark:via-[#070d1c]/46 dark:to-[#050914]/38'
+            ? 'glass-scrim-hero bg-gradient-to-b from-white/30 via-slate-50/20 to-white/45 dark:from-[#050914]/25 dark:via-[#050914]/15 dark:to-[#050914]/55'
+            : 'glass-scrim-dashboard bg-gradient-to-br from-white/42 via-slate-50/48 to-white/38 dark:from-[#050914]/42 dark:via-[#070d1c]/46 dark:to-[#050914]/38'
         }`}
       />
     </div>

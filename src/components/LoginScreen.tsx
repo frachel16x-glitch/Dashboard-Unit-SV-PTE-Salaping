@@ -5,6 +5,7 @@ import {
   Check,
   Copy,
   KeyRound,
+  Layers,
   LogIn,
   Moon,
   ShieldCheck,
@@ -21,7 +22,9 @@ interface LoginScreenProps {
   loadingMode: 'delima' | 'admin' | null;
   errorDetail: AuthErrorDetail | null;
   darkMode: boolean;
+  glassMode: boolean;
   onToggleDark: () => void;
+  onToggleGlass: () => void;
   onSignIn: (mode: 'delima' | 'admin') => void;
 }
 
@@ -57,7 +60,9 @@ export function LoginScreen({
   loadingMode,
   errorDetail,
   darkMode,
+  glassMode,
   onToggleDark,
+  onToggleGlass,
   onSignIn,
 }: LoginScreenProps) {
   const [copiedHost, setCopiedHost] = useState(false);
@@ -92,14 +97,32 @@ export function LoginScreen({
           </span>
         </motion.div>
 
-        <button
-          type="button"
-          onClick={onToggleDark}
-          aria-label={darkMode ? 'Tukar ke tema cerah' : 'Tukar ke tema gelap'}
-          className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-[#111827]/90 backdrop-blur-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-        >
-          {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onToggleGlass}
+            aria-pressed={glassMode}
+            aria-label={glassMode ? 'Tukar ke mod klasik' : 'Tukar ke mod kaca (glassy)'}
+            title={glassMode ? 'Mod Kaca aktif — klik untuk mod klasik' : 'Aktifkan Mod Kaca (Glassy)'}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 whitespace-nowrap ${
+              glassMode
+                ? 'glass-control text-blue-700 dark:text-blue-300 border-white/80 dark:border-blue-400/35'
+                : 'border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-[#111827]/90 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{glassMode ? 'Mod Kaca' : 'Klasik'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleDark}
+            aria-label={darkMode ? 'Tukar ke tema cerah' : 'Tukar ke tema gelap'}
+            className="glass-control p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-[#111827]/90 backdrop-blur-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          >
+            {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+        </div>
       </header>
 
       <main className="relative z-10 w-full max-w-5xl mx-auto px-6 py-10 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
@@ -264,7 +287,7 @@ export function LoginScreen({
                   type="button"
                   onClick={() => onSignIn('admin')}
                   disabled={loading}
-                  className="w-full py-2 px-3 inline-flex items-center justify-center gap-2 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white bg-slate-100/80 dark:bg-slate-800/60 hover:bg-slate-200/80 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-700/70 rounded-lg transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  className="glass-control w-full py-2 px-3 inline-flex items-center justify-center gap-2 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white bg-slate-100/80 dark:bg-slate-800/60 hover:bg-slate-200/80 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-700/70 rounded-lg transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                 >
                   <KeyRound className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>

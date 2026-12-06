@@ -173,7 +173,7 @@ export function StudioTooltipContainer({
   rows: { name: string; value: string; color?: string }[];
 }) {
   return (
-    <div className="rounded-lg border border-slate-700/80 bg-slate-950/95 backdrop-blur-md px-3.5 py-2.5 shadow-xl text-xs text-slate-100 min-w-[150px]">
+    <div className="rounded-xl border border-white/20 bg-slate-950/78 backdrop-blur-xl px-3.5 py-2.5 shadow-[0_14px_34px_-10px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.2)] text-xs text-slate-100 min-w-[150px]">
       {label && (
         <p className="font-semibold text-slate-200 mb-1.5 border-b border-slate-800 pb-1">
           {label}
