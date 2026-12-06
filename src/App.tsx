@@ -48,6 +48,7 @@ import { PREMIUM_EASE } from './components/MotionPrimitives';
 import { PengurusanView } from './components/PengurusanView';
 import { RingkasanView } from './components/RingkasanView';
 import { SchoolBadge } from './components/SchoolBadge';
+import { TechAiBackdrop } from './components/TechAiBackdrop';
 import {
   ACADEMIC_YEARS,
   CURRENT_ACADEMIC_YEAR,
@@ -557,15 +558,19 @@ function DashboardApp() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen studio-canvas flex flex-col items-center justify-center gap-4 text-slate-600 dark:text-slate-300 text-sm p-6">
+      <div className="relative min-h-screen flex flex-col items-center justify-center gap-4 text-slate-700 dark:text-slate-200 text-sm p-6">
+        <TechAiBackdrop variant="hero" />
         <motion.div
           initial={{ opacity: 0, scale: 0.92 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.35, ease: PREMIUM_EASE }}
+          className="relative z-10"
         >
           <SchoolBadge className="w-18 h-18" />
         </motion.div>
-        <span>Memulakan sistem Pengurusan Unit Seni Visual PTE SMK Salaping...</span>
+        <span className="relative z-10 font-medium">
+          Memulakan sistem Pengurusan Unit Seni Visual PTE SMK Salaping...
+        </span>
       </div>
     );
   }
@@ -592,9 +597,11 @@ function DashboardApp() {
     .toUpperCase();
 
   return (
-    <div className="min-h-screen studio-canvas text-slate-900 dark:text-slate-100 flex">
+    <div className="relative min-h-screen text-slate-900 dark:text-slate-100 flex">
+      <TechAiBackdrop variant="dashboard" />
+
       {/* Desktop Left Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-white/90 dark:bg-[#0E1523]/90 backdrop-blur-md border-r border-slate-200/80 dark:border-slate-800/90 sticky top-0 h-screen no-print">
+      <aside className="relative z-20 hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-white/76 dark:bg-[#0A101E]/76 backdrop-blur-xl border-r border-slate-200/75 dark:border-slate-700/60 sticky top-0 h-screen no-print">
         {/* Animated studio spectrum top edge */}
         <div className="h-1 w-full studio-spectrum-bar shrink-0" />
 
@@ -679,9 +686,9 @@ function DashboardApp() {
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 min-w-0 flex flex-col">
+      <div className="relative z-10 flex-1 min-w-0 flex flex-col">
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 bg-white/80 dark:bg-[#0E1523]/80 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/90 no-print">
+        <header className="sticky top-0 z-30 bg-white/72 dark:bg-[#0A101E]/72 backdrop-blur-xl border-b border-slate-200/75 dark:border-slate-700/60 no-print">
           <div className="lg:hidden h-1 w-full studio-spectrum-bar" />
           <div className="px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
             {/* Left: Mobile Brand / Desktop Breadcrumb */}

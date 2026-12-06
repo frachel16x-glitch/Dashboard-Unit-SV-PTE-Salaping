@@ -197,7 +197,7 @@ export function GenericDataTable<T extends BaseAuditFields>({
       {topSlot}
 
       {/* Search and Filter Bar */}
-      <div className="studio-panel bg-white/95 dark:bg-[#111827]/90 backdrop-blur-xs border border-slate-200/90 dark:border-slate-800 rounded-xl p-4 flex flex-col md:flex-row items-stretch md:items-center gap-3 no-print">
+      <div className="studio-panel bg-white/82 dark:bg-[#0C1322]/78 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/60 rounded-xl p-4 flex flex-col md:flex-row items-stretch md:items-center gap-3 no-print">
         <div className="relative flex-1 min-w-[220px]">
           <Search
             className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -247,7 +247,7 @@ export function GenericDataTable<T extends BaseAuditFields>({
       </div>
 
       {/* Table Surface */}
-      <div className="studio-panel bg-white/95 dark:bg-[#111827]/90 backdrop-blur-xs border border-slate-200/90 dark:border-slate-800 rounded-xl overflow-hidden print-table-wrap">
+      <div className="studio-panel bg-white/82 dark:bg-[#0C1322]/78 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/60 rounded-xl overflow-hidden print-table-wrap">
         {loading ? (
           <div className="p-6 space-y-3" aria-busy="true" aria-label="Memuatkan data">
             {[1, 2, 3, 4, 5].map((idx) => (

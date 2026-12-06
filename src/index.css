@@ -122,6 +122,41 @@
   animation: spectrum-shift 14s ease infinite;
 }
 
+/* Precision architectural grid overlay for New Technology & AI backdrop */
+.tech-grid-overlay {
+  background-image:
+    linear-gradient(to right, rgba(37, 99, 235, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(37, 99, 235, 0.045) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 85% 75% at 50% 45%, #000 35%, transparent 100%);
+}
+
+.dark .tech-grid-overlay {
+  background-image:
+    linear-gradient(to right, rgba(96, 165, 250, 0.065) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(96, 165, 250, 0.065) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 85% 75% at 50% 45%, #000 35%, transparent 100%);
+}
+
+/* Gentle compositor-only ambient scale drift */
+@keyframes tech-ai-drift {
+  0% {
+    transform: scale(1.015) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.045) translate3d(-0.6%, -0.4%, 0);
+  }
+  100% {
+    transform: scale(1.015) translate3d(0, 0, 0);
+  }
+}
+
+.tech-ai-drift {
+  animation: tech-ai-drift 28s ease-in-out infinite;
+  will-change: transform;
+}
+
 /* Custom scrollbar for horizontal mobile nav and dense tables */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
@@ -132,7 +167,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .studio-spectrum-bar {
+  .studio-spectrum-bar,
+  .tech-ai-drift {
     animation: none;
   }
   .spotlight-surface,

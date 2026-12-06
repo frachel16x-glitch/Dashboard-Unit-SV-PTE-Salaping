@@ -219,7 +219,7 @@ export function PengurusanView({
       {/* Sample Data & Backup Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Sample Data Card */}
-        <div className="studio-panel bg-white/95 dark:bg-[#111827]/90 backdrop-blur-xs border border-slate-200/90 dark:border-slate-800 rounded-xl p-6 space-y-4">
+        <div className="studio-panel bg-white/82 dark:bg-[#0C1322]/78 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/60 rounded-xl p-6 space-y-4">
           <div className="flex items-start gap-3">
             <Sparkles className="w-5 h-5 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" aria-hidden="true" />
             <div>
@@ -261,7 +261,7 @@ export function PengurusanView({
         </div>
 
         {/* JSON Backup Card */}
-        <div className="studio-panel bg-white/95 dark:bg-[#111827]/90 backdrop-blur-xs border border-slate-200/90 dark:border-slate-800 rounded-xl p-6 space-y-4">
+        <div className="studio-panel bg-white/82 dark:bg-[#0C1322]/78 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/60 rounded-xl p-6 space-y-4">
           <div className="flex items-start gap-3">
             <Database className="w-5 h-5 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" aria-hidden="true" />
             <div>
@@ -302,7 +302,7 @@ export function PengurusanView({
       </div>
 
       {/* User Role Management Table (Admin Only) */}
-      <div className="studio-panel bg-white/95 dark:bg-[#111827]/90 backdrop-blur-xs border border-slate-200/90 dark:border-slate-800 rounded-xl overflow-hidden">
+      <div className="studio-panel bg-white/82 dark:bg-[#0C1322]/78 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/60 rounded-xl overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <ShieldCheck className="w-5 h-5 text-blue-700 dark:text-blue-400" aria-hidden="true" />

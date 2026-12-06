@@ -348,7 +348,7 @@ export function RingkasanView({
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.28, ease: PREMIUM_EASE }}
-        className="flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+        className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 p-5 sm:p-6 rounded-2xl bg-white/75 dark:bg-[#0C1322]/70 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/60 shadow-sm"
       >
         <div className="flex items-center gap-4">
           <SchoolBadge className="w-14 h-14 sm:w-16 sm:h-16" />
@@ -379,7 +379,7 @@ export function RingkasanView({
               whileHover={{ y: -1 }}
               whileTap={{ scale: 0.98 }}
               onClick={() => onQuickAdd('program')}
-              className="inline-flex items-center gap-2 px-3.5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 bg-white/95 dark:bg-[#111827] border border-slate-200 dark:border-slate-700 hover:border-fuchsia-300 dark:hover:border-fuchsia-700 hover:bg-slate-50 dark:hover:bg-slate-800/80 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-3.5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 bg-white/90 dark:bg-[#111827]/85 border border-slate-200 dark:border-slate-700 hover:border-fuchsia-300 dark:hover:border-fuchsia-700 hover:bg-white dark:hover:bg-slate-800/90 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 whitespace-nowrap"
             >
               <Plus className="w-4 h-4 text-fuchsia-600 dark:text-fuchsia-400" aria-hidden="true" />
               Tambah Program
@@ -389,7 +389,7 @@ export function RingkasanView({
               whileHover={{ y: -1 }}
               whileTap={{ scale: 0.98 }}
               onClick={() => onQuickAdd('kewangan')}
-              className="inline-flex items-center gap-2 px-3.5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 bg-white/95 dark:bg-[#111827] border border-slate-200 dark:border-slate-700 hover:border-emerald-300 dark:hover:border-emerald-700 hover:bg-slate-50 dark:hover:bg-slate-800/80 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-3.5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-100 bg-white/90 dark:bg-[#111827]/85 border border-slate-200 dark:border-slate-700 hover:border-emerald-300 dark:hover:border-emerald-700 hover:bg-white dark:hover:bg-slate-800/90 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 whitespace-nowrap"
             >
               <Plus className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
               Tambah Transaksi

@@ -2,6 +2,7 @@ import { motion } from 'motion/react';
 import { LogIn, Moon, Sun } from 'lucide-react';
 import { PREMIUM_EASE, SpotlightCard } from './MotionPrimitives';
 import { SchoolBadge } from './SchoolBadge';
+import { TechAiBackdrop } from './TechAiBackdrop';
 
 interface LoginScreenProps {
   loading: boolean;
@@ -46,11 +47,13 @@ export function LoginScreen({
   onSignIn,
 }: LoginScreenProps) {
   return (
-    <div className="min-h-screen studio-canvas text-slate-900 dark:text-slate-100 flex flex-col justify-between">
-      {/* Animated Studio Spectrum Top Accent Line */}
-      <div className="h-1.5 w-full studio-spectrum-bar shrink-0" />
+    <div className="relative min-h-screen text-slate-900 dark:text-slate-100 flex flex-col justify-between">
+      <TechAiBackdrop variant="hero" />
 
-      <header className="w-full max-w-6xl mx-auto px-6 py-5 flex items-center justify-between gap-4">
+      {/* Animated Studio Spectrum Top Accent Line */}
+      <div className="relative z-10 h-1.5 w-full studio-spectrum-bar shrink-0" />
+
+      <header className="relative z-10 w-full max-w-6xl mx-auto px-6 py-5 flex items-center justify-between gap-4">
         <motion.div
           initial={{ opacity: 0, x: -8 }}
           animate={{ opacity: 1, x: 0 }}
@@ -73,7 +76,7 @@ export function LoginScreen({
         </button>
       </header>
 
-      <main className="w-full max-w-5xl mx-auto px-6 py-10 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+      <main className="relative z-10 w-full max-w-5xl mx-auto px-6 py-10 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
         {/* Editorial Left Hero */}
         <motion.div
           initial={{ opacity: 0, y: 14 }}
@@ -167,7 +170,7 @@ export function LoginScreen({
         </motion.div>
       </main>
 
-      <footer className="w-full max-w-6xl mx-auto px-6 py-5 text-xs text-slate-500 dark:text-slate-400 border-t border-slate-200/70 dark:border-slate-800/70 flex flex-col sm:flex-row items-center justify-between gap-2">
+      <footer className="relative z-10 w-full max-w-6xl mx-auto px-6 py-5 text-xs text-slate-600 dark:text-slate-300 border-t border-slate-200/70 dark:border-slate-700/60 flex flex-col sm:flex-row items-center justify-between gap-2">
         <span>Pengurusan Unit Seni Visual · PTE SMK Salaping, Kota Marudu</span>
         <span>Data disimpan selamat dalam Cloud Firestore</span>
       </footer>

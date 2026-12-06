@@ -104,7 +104,7 @@ export function SpotlightCard({
     '--spot-color': TONE_SPOTLIGHT[tone],
   } as CSSProperties;
 
-  const baseClass = `spotlight-surface bg-white/95 dark:bg-[#111827]/90 backdrop-blur-xs border border-slate-200/90 dark:border-slate-800 rounded-xl ${className}`;
+  const baseClass = `spotlight-surface bg-white/80 dark:bg-[#0C1322]/74 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/60 shadow-[0_2px_12px_-6px_rgba(15,23,42,0.08)] dark:shadow-[0_4px_18px_-8px_rgba(0,0,0,0.45)] rounded-xl ${className}`;
 
   if (onClick) {
     return (
@@ -158,7 +158,7 @@ export function StudioPanel({ children, className = '', delay = 0 }: StudioPanel
       initial={prefersReduced ? false : { opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.32, delay, ease: PREMIUM_EASE }}
-      className={`studio-panel bg-white/95 dark:bg-[#111827]/90 backdrop-blur-xs border border-slate-200/90 dark:border-slate-800 rounded-xl ${className}`}
+      className={`studio-panel bg-white/80 dark:bg-[#0C1322]/74 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/60 shadow-[0_2px_12px_-6px_rgba(15,23,42,0.08)] dark:shadow-[0_4px_18px_-8px_rgba(0,0,0,0.45)] rounded-xl ${className}`}
     >
       {children}
     </motion.div>
