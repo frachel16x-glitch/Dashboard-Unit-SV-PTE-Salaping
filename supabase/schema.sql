@@ -1,14 +1,13 @@
 -- ============================================================================
 -- Skema Pangkalan Data & Polisi Keselamatan (RLS) Supabase (PostgreSQL)
--- Sistem: Pengurusan Unit Seni Visual — PTE SMK Salaping, Kota Marudu
+-- Sistem: Pengurusan Unit Seni Visual (STPM 970 · Tingkatan 6) — PTE SMK Salaping, Kota Marudu
 --
--- Cara pasang:
+-- Cara pasang baharu:
 -- 1. Buka Supabase Dashboard -> SQL Editor -> New Query
 -- 2. Tampal keseluruhan fail ini dan klik "Run"
 -- 3. Log masuk E-mel & Kata Laluan aktif secara lalai untuk mana-mana e-mel sah
 --    (Pilihan: matikan "Confirm email" di Authentication -> Providers -> Email untuk daftar & masuk segera)
--- 4. (Pilihan) Aktifkan Google OAuth di Authentication -> Providers -> Google jika perlu
--- 5. Tambah VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY (Publishable/Anon key) pada Secrets / Env Vars
+-- 4. Tambah VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY (Publishable/Anon key) pada Secrets / Env Vars
 -- ============================================================================
 
 -- 1. Jadual Profil Pengguna & Peranan RBAC
@@ -24,16 +23,23 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
--- 2. Jadual Murid (Tiada No. IC disimpan atas dasar privasi)
+-- 2. Jadual Pelajar / Calon STPM Seni Visual 970 (nama jadual kekal 'murid'; tiada No. IC disimpan)
 CREATE TABLE IF NOT EXISTS public.murid (
   id text PRIMARY KEY CHECK (char_length(id) BETWEEN 1 AND 128 AND id ~ '^[a-zA-Z0-9_\-]+$'),
   nama text NOT NULL CHECK (char_length(nama) BETWEEN 2 AND 150),
-  tingkatan integer NOT NULL CHECK (tingkatan BETWEEN 1 AND 5),
+  penggal integer NOT NULL DEFAULT 1 CHECK (penggal BETWEEN 1 AND 3),
   kelas text NOT NULL CHECK (char_length(kelas) BETWEEN 1 AND 60),
   jantina text NOT NULL CHECK (jantina IN ('Lelaki', 'Perempuan')),
-  status text NOT NULL CHECK (status IN ('Aktif', 'Kelab dan Bakat', 'Berpindah')),
-  pencapaian_pbd text NOT NULL CHECK (
-    pencapaian_pbd IN ('Tahap 1', 'Tahap 2', 'Tahap 3', 'Tahap 4', 'Tahap 5', 'Tahap 6')
+  status text NOT NULL DEFAULT 'Aktif' CHECK (status IN ('Aktif', 'Calon Ulangan', 'Berpindah')),
+  markah_p1 numeric(5, 1) CHECK (markah_p1 IS NULL OR (markah_p1 >= 0 AND markah_p1 <= 100)),
+  markah_p2 numeric(5, 1) CHECK (markah_p2 IS NULL OR (markah_p2 >= 0 AND markah_p2 <= 100)),
+  markah_p3 numeric(5, 1) CHECK (markah_p3 IS NULL OR (markah_p3 >= 0 AND markah_p3 <= 100)),
+  gred_stpm text NOT NULL DEFAULT 'TH' CHECK (
+    gred_stpm IN ('A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-', 'D+', 'D', 'F', 'TH')
+  ),
+  ngmp numeric(3, 2) NOT NULL DEFAULT 0.00 CHECK (ngmp >= 0 AND ngmp <= 4.00),
+  status_pbs text NOT NULL DEFAULT 'Belum Mula' CHECK (
+    status_pbs IN ('Belum Mula', 'Dalam Proses', 'Selesai', 'Disahkan')
   ),
   catatan text NOT NULL DEFAULT '' CHECK (char_length(catatan) <= 500),
   tahun_akademik integer NOT NULL CHECK (tahun_akademik BETWEEN 2020 AND 2035),
@@ -63,10 +69,13 @@ CREATE TABLE IF NOT EXISTS public.guru (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
--- 4. Jadual Program & Takwim Tahunan
+-- 4. Jadual Program & Takwim Penggal STPM
 CREATE TABLE IF NOT EXISTS public.program (
   id text PRIMARY KEY CHECK (char_length(id) BETWEEN 1 AND 128 AND id ~ '^[a-zA-Z0-9_\-]+$'),
   nama text NOT NULL CHECK (char_length(nama) BETWEEN 2 AND 200),
+  penggal text NOT NULL DEFAULT 'Sepanjang Tahun' CHECK (
+    penggal IN ('Penggal 1', 'Penggal 2', 'Penggal 3', 'Sepanjang Tahun')
+  ),
   tarikh_mula text NOT NULL CHECK (tarikh_mula ~ '^\d{4}-\d{2}-\d{2}$'),
   tarikh_tamat text NOT NULL CHECK (tarikh_tamat ~ '^\d{4}-\d{2}-\d{2}$'),
   tempat text NOT NULL CHECK (char_length(tempat) BETWEEN 1 AND 150),
@@ -87,10 +96,13 @@ CREATE TABLE IF NOT EXISTS public.program (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
--- 5. Jadual Kewangan (Terimaan & Belanja PCG)
+-- 5. Jadual Kewangan (Terimaan & Belanja PCG Tingkatan 6)
 CREATE TABLE IF NOT EXISTS public.kewangan (
   id text PRIMARY KEY CHECK (char_length(id) BETWEEN 1 AND 128 AND id ~ '^[a-zA-Z0-9_\-]+$'),
   tarikh text NOT NULL CHECK (tarikh ~ '^\d{4}-\d{2}-\d{2}$'),
+  penggal text NOT NULL DEFAULT 'Sepanjang Tahun' CHECK (
+    penggal IN ('Penggal 1', 'Penggal 2', 'Penggal 3', 'Sepanjang Tahun')
+  ),
   butiran text NOT NULL CHECK (char_length(butiran) BETWEEN 2 AND 250),
   jenis text NOT NULL CHECK (jenis IN ('Terimaan', 'Belanja')),
   kategori text NOT NULL CHECK (kategori IN ('Bahan seni', 'Program', 'Peralatan', 'Lain-lain')),
@@ -119,8 +131,9 @@ CREATE TABLE IF NOT EXISTS public.aktiviti_log (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
--- Indeks prestasi untuk tapisan sekolah dan tahun akademik
+-- Indeks prestasi untuk tapisan sekolah, tahun akademik dan penggal STPM
 CREATE INDEX IF NOT EXISTS idx_murid_school_year ON public.murid (school_code, tahun_akademik);
+CREATE INDEX IF NOT EXISTS idx_murid_school_year_penggal ON public.murid (school_code, tahun_akademik, penggal);
 CREATE INDEX IF NOT EXISTS idx_guru_school_year ON public.guru (school_code, tahun_akademik);
 CREATE INDEX IF NOT EXISTS idx_program_school_year ON public.program (school_code, tahun_akademik);
 CREATE INDEX IF NOT EXISTS idx_kewangan_school_year ON public.kewangan (school_code, tahun_akademik);
@@ -145,15 +158,10 @@ RETURNS boolean
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
-SET search_path = public, auth
+SET search_path = public
 AS $$
-  SELECT EXISTS (
-    SELECT 1
-    FROM auth.users u
-    WHERE u.id = auth.uid()
-      AND u.email_confirmed_at IS NOT NULL
-      AND lower(trim(u.email)) = 'frachel16x@gmail.com'
-  );
+  SELECT auth.uid() IS NOT NULL
+    AND lower(trim(COALESCE(auth.jwt() ->> 'email', ''))) = 'frachel16x@gmail.com';
 $$;
 
 CREATE OR REPLACE FUNCTION public.is_authorized_account()
@@ -161,15 +169,10 @@ RETURNS boolean
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
-SET search_path = public, auth
+SET search_path = public
 AS $$
-  SELECT EXISTS (
-    SELECT 1
-    FROM auth.users u
-    WHERE u.id = auth.uid()
-      AND u.email_confirmed_at IS NOT NULL
-      AND public.is_valid_email(u.email)
-  );
+  SELECT auth.uid() IS NOT NULL
+    AND public.is_valid_email(auth.jwt() ->> 'email');
 $$;
 
 CREATE OR REPLACE FUNCTION public.current_user_role()
@@ -562,6 +565,26 @@ DROP POLICY IF EXISTS aktiviti_log_delete ON public.aktiviti_log;
 CREATE POLICY aktiviti_log_delete ON public.aktiviti_log
   FOR DELETE TO authenticated
   USING (school_code = 'SMK_SALAPING' AND public.is_admin());
+
+-- ============================================================================
+-- Kebenaran Peringkat Peranan PostgreSQL (GRANT minimum; sekat anon sepenuhnya)
+-- ============================================================================
+GRANT USAGE ON SCHEMA public TO authenticated;
+
+REVOKE ALL ON public.profiles, public.murid, public.guru, public.program, public.kewangan, public.aktiviti_log FROM anon, public;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.profiles, public.murid, public.guru, public.program, public.kewangan TO authenticated;
+GRANT SELECT, INSERT, DELETE ON public.aktiviti_log TO authenticated;
+
+GRANT EXECUTE ON FUNCTION
+  public.is_valid_email(text),
+  public.is_bootstrapped_admin(),
+  public.is_authorized_account(),
+  public.current_user_role(),
+  public.is_admin(),
+  public.is_guru(),
+  public.is_panitia_member()
+TO authenticated;
 
 -- ============================================================================
 -- Aktifkan Supabase Realtime untuk penyegerakan masa nyata antara guru

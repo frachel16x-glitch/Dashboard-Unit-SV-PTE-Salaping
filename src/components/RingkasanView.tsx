@@ -17,13 +17,13 @@ import {
 import {
   ArrowRight,
   ArrowUpRight,
+  Award,
   CalendarClock,
   CheckCircle2,
   Clock,
   FilterX,
   GraduationCap,
   Plus,
-  Users,
   Wallet,
 } from 'lucide-react';
 import { formatDateMY, formatRM } from '../config/modules';
@@ -35,14 +35,20 @@ import {
   StudioTooltipContainer,
 } from './MotionPrimitives';
 import { SchoolBadge } from './SchoolBadge';
-import type {
-  AktivitiLogRecord,
-  GuruRecord,
-  KewanganRecord,
-  ModuleId,
-  MuridRecord,
-  ProgramRecord,
-  UserRole,
+import {
+  getStpmGradeBand,
+  isCemerlangStpm,
+  isLulusPenuhStpm,
+  type AktivitiLogRecord,
+  type GredSTPM,
+  type GuruRecord,
+  type KewanganRecord,
+  type ModuleId,
+  type MuridRecord,
+  type PenggalSTPM,
+  type ProgramRecord,
+  type StpmGradeBand,
+  type UserRole,
 } from '../types/panitia';
 
 interface RingkasanViewProps {
@@ -54,18 +60,28 @@ interface RingkasanViewProps {
   loading: boolean;
   userRole: UserRole;
   academicYearLabel: string;
+  penggalLabel?: string;
   onNavigate: (mod: ModuleId) => void;
   onQuickAdd: (mod: 'murid' | 'program' | 'kewangan') => void;
 }
 
-const PBD_COLORS = [
-  '#E11D48', // Tahap 1
-  '#D97706', // Tahap 2
-  '#CA8A04', // Tahap 3
-  '#2563EB', // Tahap 4 (Biru Kobalt)
-  '#059669', // Tahap 5 (Hijau)
-  '#C026D3', // Tahap 6 (Magenta)
+const GRADE_BAND_META: { band: StpmGradeBand; short: string; color: string }[] = [
+  { band: 'A / A-', short: 'A / A-', color: '#C026D3' },
+  { band: 'B+ / B / B-', short: 'B', color: '#2563EB' },
+  { band: 'C+ / C', short: 'C', color: '#059669' },
+  { band: 'C- / D+ / D', short: 'C- / D', color: '#D97706' },
+  { band: 'F', short: 'F', color: '#E11D48' },
+  { band: 'TH', short: 'TH', color: '#64748B' },
 ];
+
+function getGradeTextClass(gred: GredSTPM): string {
+  if (gred === 'A' || gred === 'A-') return 'text-fuchsia-700 dark:text-fuchsia-400';
+  if (gred === 'B+' || gred === 'B' || gred === 'B-') return 'text-blue-700 dark:text-blue-400';
+  if (gred === 'C+' || gred === 'C') return 'text-emerald-700 dark:text-emerald-400';
+  if (gred === 'C-' || gred === 'D+' || gred === 'D') return 'text-amber-700 dark:text-amber-400';
+  if (gred === 'F') return 'text-rose-700 dark:text-rose-400';
+  return 'text-slate-500 dark:text-slate-400';
+}
 
 const BULAN_LABELS = [
   'Jan',
@@ -82,7 +98,7 @@ const BULAN_LABELS = [
   'Dis',
 ];
 
-type StudentChartMode = 'tingkatan' | 'jantina' | 'status';
+type StudentChartMode = 'penggal' | 'kertas' | 'pbs';
 type FinanceChartMode = 'bulanan' | 'kumulatif' | 'kategori';
 type ProgramWindow = '7d' | '30d' | 'all';
 type LogFilter = 'semua' | 'Tambah' | 'Sunting' | 'Padam';
@@ -96,50 +112,66 @@ export function RingkasanView({
   loading,
   userRole,
   academicYearLabel,
+  penggalLabel,
   onNavigate,
   onQuickAdd,
 }: RingkasanViewProps) {
   const canCreate = userRole === 'admin' || userRole === 'guru';
 
   // Interactive Analytics State
-  const [selectedTingkatan, setSelectedTingkatan] = useState<number | null>(null);
-  const [selectedPbd, setSelectedPbd] = useState<string | null>(null);
-  const [hoveredPbdIdx, setHoveredPbdIdx] = useState<number | null>(null);
-  const [studentMode, setStudentMode] = useState<StudentChartMode>('tingkatan');
+  const [selectedPenggalChart, setSelectedPenggalChart] = useState<PenggalSTPM | null>(null);
+  const [selectedGradeBand, setSelectedGradeBand] = useState<StpmGradeBand | null>(null);
+  const [hoveredGradeIdx, setHoveredGradeIdx] = useState<number | null>(null);
+  const [studentMode, setStudentMode] = useState<StudentChartMode>('penggal');
   const [financeMode, setFinanceMode] = useState<FinanceChartMode>('bulanan');
   const [showTerimaan, setShowTerimaan] = useState(true);
   const [showBelanja, setShowBelanja] = useState(true);
   const [programWindow, setProgramWindow] = useState<ProgramWindow>('30d');
   const [logFilter, setLogFilter] = useState<LogFilter>('semua');
 
-  const hasCrossFilter = selectedTingkatan !== null || selectedPbd !== null;
+  const hasCrossFilter = selectedPenggalChart !== null || selectedGradeBand !== null;
 
   // Cross-filtered student subset
   const scopedMurid = useMemo(() => {
     return murid.filter((m) => {
-      if (selectedTingkatan !== null && m.tingkatan !== selectedTingkatan) return false;
-      if (selectedPbd !== null && m.pencapaianPBD !== selectedPbd) return false;
+      if (selectedPenggalChart !== null && m.penggal !== selectedPenggalChart) return false;
+      if (selectedGradeBand !== null && getStpmGradeBand(m.gredSTPM) !== selectedGradeBand) {
+        return false;
+      }
       return true;
     });
-  }, [murid, selectedTingkatan, selectedPbd]);
+  }, [murid, selectedPenggalChart, selectedGradeBand]);
 
-  const muridForPbd = useMemo(() => {
-    return selectedTingkatan === null
+  const muridForGrades = useMemo(() => {
+    return selectedPenggalChart === null
       ? murid
-      : murid.filter((m) => m.tingkatan === selectedTingkatan);
-  }, [murid, selectedTingkatan]);
+      : murid.filter((m) => m.penggal === selectedPenggalChart);
+  }, [murid, selectedPenggalChart]);
 
   const muridForStudentChart = useMemo(() => {
-    return selectedPbd === null
+    return selectedGradeBand === null
       ? murid
-      : murid.filter((m) => m.pencapaianPBD === selectedPbd);
-  }, [murid, selectedPbd]);
+      : murid.filter((m) => getStpmGradeBand(m.gredSTPM) === selectedGradeBand);
+  }, [murid, selectedGradeBand]);
 
   const stats = useMemo(() => {
-    const muridAktif = murid.filter((m) => m.status !== 'Berpindah').length;
-    const muridCemerlang = murid.filter(
-      (m) => m.pencapaianPBD === 'Tahap 5' || m.pencapaianPBD === 'Tahap 6'
+    const aktif = murid.filter((m) => m.status === 'Aktif').length;
+    const ulangan = murid.filter((m) => m.status === 'Calon Ulangan').length;
+    const dinilaiList = murid.filter((m) => m.gredSTPM !== 'TH');
+    const dinilai = dinilaiList.length;
+    const cemerlang = dinilaiList.filter((m) => isCemerlangStpm(m.gredSTPM)).length;
+    const lulusPenuh = dinilaiList.filter((m) => isLulusPenuhStpm(m.gredSTPM)).length;
+    const lulusPenuhPct = dinilai > 0 ? Math.round((lulusPenuh / dinilai) * 100) : 0;
+    const gpmp =
+      dinilai > 0
+        ? Math.round(
+            (dinilaiList.reduce((acc, m) => acc + (Number(m.ngmp) || 0), 0) / dinilai) * 100
+          ) / 100
+        : 0;
+    const pbsSiap = murid.filter(
+      (m) => m.statusPBS === 'Selesai' || m.statusPBS === 'Disahkan'
     ).length;
+
     const totalTerimaan = kewangan
       .filter((k) => k.jenis === 'Terimaan')
       .reduce((acc, k) => acc + (Number(k.amaun) || 0), 0);
@@ -157,8 +189,14 @@ export function RingkasanView({
       programDirancang > 0 ? Math.round((programSelesai / programDirancang) * 100) : 0;
 
     return {
-      muridAktif,
-      muridCemerlang,
+      aktif,
+      ulangan,
+      dinilai,
+      cemerlang,
+      lulusPenuh,
+      lulusPenuhPct,
+      gpmp,
+      pbsSiap,
       totalMurid: murid.length,
       totalGuru: guru.length,
       totalProgram: program.length,
@@ -173,72 +211,110 @@ export function RingkasanView({
     };
   }, [murid, guru, program, kewangan]);
 
+  const scopedGpmp = useMemo(() => {
+    const graded = muridForGrades.filter((m) => m.gredSTPM !== 'TH');
+    if (graded.length === 0) return null;
+    return graded.reduce((acc, m) => acc + (Number(m.ngmp) || 0), 0) / graded.length;
+  }, [muridForGrades]);
+
   // Student breakdown data according to active segmented tab
   const studentBreakdown = useMemo<
-    { label: string; fullLabel: string; rawValue: string | number; jumlah: number; color: string }[]
+    {
+      label: string;
+      fullLabel: string;
+      rawValue: string | number;
+      nilai: number;
+      extraInfo: string;
+      color: string;
+    }[]
   >(() => {
-    if (studentMode === 'tingkatan') {
-      return [1, 2, 3, 4, 5].map((t) => ({
-        label: `T${t}`,
-        fullLabel: `Tingkatan ${t}`,
-        rawValue: t,
-        jumlah: muridForStudentChart.filter((m) => m.tingkatan === t).length,
-        color: '#2563EB',
-      }));
+    if (studentMode === 'penggal') {
+      const penggalNames: Record<PenggalSTPM, string> = {
+        1: 'Penggal 1 (970/1)',
+        2: 'Penggal 2 (970/2)',
+        3: 'Penggal 3 (970/3 PBS)',
+      };
+      return ([1, 2, 3] as PenggalSTPM[]).map((p) => {
+        const subset = muridForStudentChart.filter((m) => m.penggal === p);
+        const graded = subset.filter((m) => m.gredSTPM !== 'TH');
+        const avgGpmp =
+          graded.length > 0
+            ? (graded.reduce((s, m) => s + m.ngmp, 0) / graded.length).toFixed(2)
+            : '-';
+        return {
+          label: `P${p}`,
+          fullLabel: penggalNames[p],
+          rawValue: p,
+          nilai: subset.length,
+          extraInfo: `${subset.length} calon · GPMP ${avgGpmp}`,
+          color: p === 1 ? '#2563EB' : p === 2 ? '#C026D3' : '#059669',
+        };
+      });
     }
-    if (studentMode === 'jantina') {
+    if (studentMode === 'kertas') {
+      const calcAvg = (vals: (number | null)[]) => {
+        const valid = vals.filter((v): v is number => v !== null && Number.isFinite(v));
+        if (valid.length === 0) return { avg: 0, count: 0 };
+        const sum = valid.reduce((a, b) => a + b, 0);
+        return { avg: Math.round((sum / valid.length) * 10) / 10, count: valid.length };
+      };
+      const r1 = calcAvg(muridForStudentChart.map((m) => m.markahP1));
+      const r2 = calcAvg(muridForStudentChart.map((m) => m.markahP2));
+      const r3 = calcAvg(muridForStudentChart.map((m) => m.markahP3));
       return [
         {
-          label: 'Lelaki',
-          fullLabel: 'Murid Lelaki',
-          rawValue: 'Lelaki',
-          jumlah: muridForStudentChart.filter((m) => m.jantina === 'Lelaki').length,
+          label: '970/1',
+          fullLabel: '970/1 Apresiasi Seni Visual (40%)',
+          rawValue: 'p1',
+          nilai: r1.avg,
+          extraInfo: r1.count > 0 ? `${r1.avg.toFixed(1)}% (${r1.count} calon)` : 'Tiada markah',
           color: '#2563EB',
         },
         {
-          label: 'Perempuan',
-          fullLabel: 'Murid Perempuan',
-          rawValue: 'Perempuan',
-          jumlah: muridForStudentChart.filter((m) => m.jantina === 'Perempuan').length,
+          label: '970/2',
+          fullLabel: '970/2 Lukisan (30%)',
+          rawValue: 'p2',
+          nilai: r2.avg,
+          extraInfo: r2.count > 0 ? `${r2.avg.toFixed(1)}% (${r2.count} calon)` : 'Tiada markah',
           color: '#C026D3',
+        },
+        {
+          label: '970/3',
+          fullLabel: '970/3 Penghasilan Karya / PBS (30%)',
+          rawValue: 'p3',
+          nilai: r3.avg,
+          extraInfo: r3.count > 0 ? `${r3.avg.toFixed(1)}% (${r3.count} calon)` : 'Tiada markah',
+          color: '#059669',
         },
       ];
     }
-    return [
-      {
-        label: 'Aktif',
-        fullLabel: 'Status Aktif',
-        rawValue: 'Aktif',
-        jumlah: muridForStudentChart.filter((m) => m.status === 'Aktif').length,
-        color: '#059669',
-      },
-      {
-        label: 'Kelab & Bakat',
-        fullLabel: 'Kelab dan Bakat',
-        rawValue: 'Kelab dan Bakat',
-        jumlah: muridForStudentChart.filter((m) => m.status === 'Kelab dan Bakat').length,
-        color: '#2563EB',
-      },
-      {
-        label: 'Berpindah',
-        fullLabel: 'Berpindah',
-        rawValue: 'Berpindah',
-        jumlah: muridForStudentChart.filter((m) => m.status === 'Berpindah').length,
-        color: '#64748B',
-      },
+    const pbsDefs: { label: string; status: MuridRecord['statusPBS']; color: string }[] = [
+      { label: 'Belum', status: 'Belum Mula', color: '#64748B' },
+      { label: 'Proses', status: 'Dalam Proses', color: '#D97706' },
+      { label: 'Selesai', status: 'Selesai', color: '#2563EB' },
+      { label: 'Disahkan', status: 'Disahkan', color: '#059669' },
     ];
+    return pbsDefs.map((d) => {
+      const cnt = muridForStudentChart.filter((m) => m.statusPBS === d.status).length;
+      return {
+        label: d.label,
+        fullLabel: `PBS 970/3: ${d.status}`,
+        rawValue: d.status,
+        nilai: cnt,
+        extraInfo: `${cnt} calon`,
+        color: d.color,
+      };
+    });
   }, [muridForStudentChart, studentMode]);
 
-  const pbdDistribution = useMemo(() => {
-    const levels = ['Tahap 1', 'Tahap 2', 'Tahap 3', 'Tahap 4', 'Tahap 5', 'Tahap 6'];
-    return levels
-      .map((tahap, idx) => ({
-        name: tahap,
-        value: muridForPbd.filter((m) => m.pencapaianPBD === tahap).length,
-        color: PBD_COLORS[idx],
-      }))
-      .filter((item) => item.value > 0);
-  }, [muridForPbd]);
+  const gradeDistribution = useMemo(() => {
+    return GRADE_BAND_META.map((meta) => ({
+      name: meta.band,
+      short: meta.short,
+      value: muridForGrades.filter((m) => getStpmGradeBand(m.gredSTPM) === meta.band).length,
+      color: meta.color,
+    })).filter((item) => item.value > 0);
+  }, [muridForGrades]);
 
   const monthlyKewangan = useMemo(() => {
     const rows = BULAN_LABELS.map((bulan) => ({
@@ -354,7 +430,8 @@ export function RingkasanView({
           <SchoolBadge className="w-14 h-14 sm:w-16 sm:h-16" />
           <div>
             <p className="text-xs font-medium text-blue-700 dark:text-blue-400">
-              PTE SMK Salaping, Kota Marudu · Sesi {academicYearLabel}
+              PTE SMK Salaping, Kota Marudu · STPM Seni Visual (970) · Sesi {academicYearLabel}
+              {penggalLabel ? ` · ${penggalLabel}` : ''}
             </p>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5 text-balance">
               Pengurusan Unit Seni Visual
@@ -372,7 +449,7 @@ export function RingkasanView({
               className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg shadow-sm shadow-blue-700/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 whitespace-nowrap"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
-              Tambah Murid
+              Tambah Pelajar
             </motion.button>
             <motion.button
               type="button"
@@ -408,7 +485,7 @@ export function RingkasanView({
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Jumlah Murid Seni Visual
+              Calon STPM (970)
             </span>
             <GraduationCap className="w-4 h-4 text-blue-700 dark:text-blue-400 transition-transform duration-200 group-hover:scale-110" aria-hidden="true" />
           </div>
@@ -420,9 +497,9 @@ export function RingkasanView({
             <ArrowUpRight className="w-4 h-4 text-slate-400 opacity-0 -translate-x-1 transition-all duration-200 group-hover:opacity-100 group-hover:translate-x-0" aria-hidden="true" />
           </div>
           <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-            <span>{stats.muridAktif} aktif & bakat</span>
+            <span>{stats.aktif} aktif · {stats.ulangan} ulangan</span>
             <span className="text-blue-700 dark:text-blue-400 font-medium">
-              {stats.muridCemerlang} TP5–TP6
+              {stats.lulusPenuhPct}% lulus penuh
             </span>
           </div>
         </SpotlightCard>
@@ -430,29 +507,28 @@ export function RingkasanView({
         <SpotlightCard
           tone="magenta"
           delay={0.06}
-          onClick={() => onNavigate('guru')}
+          onClick={() => onNavigate('murid')}
           className="p-5 hover:border-fuchsia-400/80 dark:hover:border-fuchsia-500/70 group"
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Guru Unit Seni Visual
+              Purata GPMP (970)
             </span>
-            <Users className="w-4 h-4 text-fuchsia-700 dark:text-fuchsia-400 transition-transform duration-200 group-hover:scale-110" aria-hidden="true" />
+            <Award className="w-4 h-4 text-fuchsia-700 dark:text-fuchsia-400 transition-transform duration-200 group-hover:scale-110" aria-hidden="true" />
           </div>
           <div className="flex items-baseline justify-between mt-2.5">
             <AnimatedNumber
-              value={stats.totalGuru}
+              value={stats.gpmp}
+              format={(v) => v.toFixed(2)}
               className="text-3xl font-bold text-slate-900 dark:text-slate-100 font-mono-tabular tabular-nums"
             />
             <ArrowUpRight className="w-4 h-4 text-slate-400 opacity-0 -translate-x-1 transition-all duration-200 group-hover:opacity-100 group-hover:translate-x-0" aria-hidden="true" />
           </div>
           <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-            <span>Tenaga pengajar berdaftar</span>
-            {stats.totalGuru > 0 && (
-              <span className="text-fuchsia-700 dark:text-fuchsia-400 font-medium">
-                1:{Math.round(stats.totalMurid / stats.totalGuru)} nisbah
-              </span>
-            )}
+            <span>{stats.dinilai} dinilai · {stats.pbsSiap} PBS siap</span>
+            <span className="text-fuchsia-700 dark:text-fuchsia-400 font-medium">
+              {stats.cemerlang} A/A-
+            </span>
           </div>
         </SpotlightCard>
 
@@ -464,7 +540,7 @@ export function RingkasanView({
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Program Unit
+              Program &amp; Guru Unit
             </span>
             <CalendarClock className="w-4 h-4 text-amber-600 dark:text-amber-400 transition-transform duration-200 group-hover:scale-110" aria-hidden="true" />
           </div>
@@ -476,7 +552,7 @@ export function RingkasanView({
             <ArrowUpRight className="w-4 h-4 text-slate-400 opacity-0 -translate-x-1 transition-all duration-200 group-hover:opacity-100 group-hover:translate-x-0" aria-hidden="true" />
           </div>
           <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-            <span>{stats.programSelesai} selesai · {stats.programBerjalan} aktif</span>
+            <span>{stats.totalGuru} guru · {stats.programSelesai} selesai</span>
             <span className="text-amber-700 dark:text-amber-400 font-medium">
               {stats.progressPct}%
             </span>
@@ -528,23 +604,23 @@ export function RingkasanView({
           >
             <div className="flex flex-wrap items-center gap-2 text-blue-900 dark:text-blue-200">
               <span className="font-semibold">Tapisan analitik aktif:</span>
-              {selectedTingkatan !== null && (
-                <span>Tingkatan {selectedTingkatan}</span>
+              {selectedPenggalChart !== null && (
+                <span>Penggal {selectedPenggalChart}</span>
               )}
-              {selectedTingkatan !== null && selectedPbd !== null && (
+              {selectedPenggalChart !== null && selectedGradeBand !== null && (
                 <span aria-hidden="true">·</span>
               )}
-              {selectedPbd !== null && <span>{selectedPbd}</span>}
+              {selectedGradeBand !== null && <span>Gred {selectedGradeBand}</span>}
               <span aria-hidden="true">·</span>
               <span className="font-mono-tabular font-semibold">
-                {scopedMurid.length} murid sepadan
+                {scopedMurid.length} pelajar sepadan
               </span>
             </div>
             <button
               type="button"
               onClick={() => {
-                setSelectedTingkatan(null);
-                setSelectedPbd(null);
+                setSelectedPenggalChart(null);
+                setSelectedGradeBand(null);
               }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 font-medium hover:bg-blue-100/70 dark:hover:bg-blue-900/50 transition-colors whitespace-nowrap"
             >
@@ -557,18 +633,20 @@ export function RingkasanView({
 
       {/* Primary Interactive Charts Row */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Student Interactive Breakdown Chart (4 cols) */}
+        {/* STPM Penggal / Kertas 970 / PBS Chart (4 cols) */}
         <StudioPanel delay={0.08} className="lg:col-span-4 p-5 flex flex-col">
           <div className="flex flex-col gap-3 mb-4">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                  Analitik Enrolmen Murid
+                  Analitik Penggal &amp; Kertas 970
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {studentMode === 'tingkatan'
-                    ? 'Klik mana-mana bar untuk tapis PBD'
-                    : 'Pecahan murid mengikut kategori dipilih'}
+                  {studentMode === 'penggal'
+                    ? 'Klik bar P1–P3 untuk tapis taburan gred'
+                    : studentMode === 'kertas'
+                      ? 'Purata markah (%) setiap kertas STPM'
+                      : 'Kemajuan kerja kursus PBS 970/3'}
                 </p>
               </div>
             </div>
@@ -576,9 +654,9 @@ export function RingkasanView({
             <div className="inline-flex p-1 rounded-lg bg-slate-100 dark:bg-slate-900/90 self-start">
               {(
                 [
-                  { id: 'tingkatan', label: 'Tingkatan' },
-                  { id: 'jantina', label: 'Jantina' },
-                  { id: 'status', label: 'Status' },
+                  { id: 'penggal', label: 'Penggal' },
+                  { id: 'kertas', label: 'Kertas 970' },
+                  { id: 'pbs', label: 'PBS 970/3' },
                 ] as { id: StudentChartMode; label: string }[]
               ).map((tab) => (
                 <button
@@ -622,7 +700,8 @@ export function RingkasanView({
                   tickLine={false}
                 />
                 <YAxis
-                  allowDecimals={false}
+                  allowDecimals={studentMode === 'kertas'}
+                  domain={studentMode === 'kertas' ? [0, 100] : [0, 'auto']}
                   tick={{ fontSize: 12, fill: '#64748b' }}
                   axisLine={false}
                   tickLine={false}
@@ -637,8 +716,8 @@ export function RingkasanView({
                         label={item.fullLabel}
                         rows={[
                           {
-                            name: 'Bilangan',
-                            value: `${item.jumlah} murid`,
+                            name: studentMode === 'kertas' ? 'Purata' : 'Bilangan',
+                            value: item.extraInfo,
                             color: item.color,
                           },
                         ]}
@@ -647,26 +726,32 @@ export function RingkasanView({
                   }}
                 />
                 <Bar
-                  dataKey="jumlah"
+                  dataKey="nilai"
                   radius={[6, 6, 0, 0]}
-                  maxBarSize={42}
+                  maxBarSize={46}
                   animationDuration={450}
                   onClick={(barData) => {
-                    const payload = (barData as { payload?: { rawValue?: string | number } })?.payload;
-                    if (studentMode === 'tingkatan' && typeof payload?.rawValue === 'number') {
-                      const t = payload.rawValue;
-                      setSelectedTingkatan((prev) => (prev === t ? null : t));
+                    const payload = (barData as { payload?: { rawValue?: string | number } })
+                      ?.payload;
+                    if (
+                      studentMode === 'penggal' &&
+                      (payload?.rawValue === 1 ||
+                        payload?.rawValue === 2 ||
+                        payload?.rawValue === 3)
+                    ) {
+                      const p = payload.rawValue as PenggalSTPM;
+                      setSelectedPenggalChart((prev) => (prev === p ? null : p));
                     }
                   }}
-                  className={studentMode === 'tingkatan' ? 'cursor-pointer' : ''}
+                  className={studentMode === 'penggal' ? 'cursor-pointer' : ''}
                 >
                   {studentBreakdown.map((entry) => {
                     const isSelected =
-                      studentMode === 'tingkatan' && selectedTingkatan === entry.rawValue;
+                      studentMode === 'penggal' && selectedPenggalChart === entry.rawValue;
                     const isDimmed =
-                      studentMode === 'tingkatan' &&
-                      selectedTingkatan !== null &&
-                      selectedTingkatan !== entry.rawValue;
+                      studentMode === 'penggal' &&
+                      selectedPenggalChart !== null &&
+                      selectedPenggalChart !== entry.rawValue;
                     return (
                       <Cell
                         key={entry.label}
@@ -681,20 +766,20 @@ export function RingkasanView({
           </div>
         </StudioPanel>
 
-        {/* PBD Interactive Donut Chart (3 cols) */}
+        {/* STPM Grade Band Interactive Donut Chart (3 cols) */}
         <StudioPanel delay={0.12} className="lg:col-span-3 p-5 flex flex-col">
           <div className="mb-2">
             <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              Taburan Tahap PBD
+              Taburan Gred STPM
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Klik tahap untuk lihat senarai murid
+              Klik julat gred untuk lihat senarai calon
             </p>
           </div>
 
-          {pbdDistribution.length === 0 ? (
+          {gradeDistribution.length === 0 ? (
             <div className="h-60 flex items-center justify-center text-xs text-slate-500 dark:text-slate-400 text-center px-4">
-              Tiada data PBD bagi tapisan semasa.
+              Tiada data gred STPM bagi tapisan semasa.
             </div>
           ) : (
             <div className="flex-1 flex flex-col justify-between">
@@ -702,7 +787,7 @@ export function RingkasanView({
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie
-                      data={pbdDistribution}
+                      data={gradeDistribution}
                       dataKey="value"
                       nameKey="name"
                       cx="50%"
@@ -711,21 +796,20 @@ export function RingkasanView({
                       outerRadius={74}
                       paddingAngle={3}
                       animationDuration={450}
-                      onMouseEnter={(_, idx) => setHoveredPbdIdx(idx)}
-                      onMouseLeave={() => setHoveredPbdIdx(null)}
+                      onMouseEnter={(_, idx) => setHoveredGradeIdx(idx)}
+                      onMouseLeave={() => setHoveredGradeIdx(null)}
                       onClick={(slice) => {
                         if (slice?.name) {
-                          setSelectedPbd((prev) =>
-                            prev === slice.name ? null : String(slice.name)
-                          );
+                          const band = slice.name as StpmGradeBand;
+                          setSelectedGradeBand((prev) => (prev === band ? null : band));
                         }
                       }}
                       className="cursor-pointer outline-none"
                     >
-                      {pbdDistribution.map((entry, idx) => {
+                      {gradeDistribution.map((entry, idx) => {
                         const isDimmed =
-                          (selectedPbd !== null && selectedPbd !== entry.name) ||
-                          (hoveredPbdIdx !== null && hoveredPbdIdx !== idx);
+                          (selectedGradeBand !== null && selectedGradeBand !== entry.name) ||
+                          (hoveredGradeIdx !== null && hoveredGradeIdx !== idx);
                         return (
                           <Cell
                             key={entry.name}
@@ -739,18 +823,18 @@ export function RingkasanView({
                     <Tooltip
                       content={({ active, payload }) => {
                         if (!active || !payload?.length) return null;
-                        const item = payload[0].payload as (typeof pbdDistribution)[number];
+                        const item = payload[0].payload as (typeof gradeDistribution)[number];
                         const pct =
-                          muridForPbd.length > 0
-                            ? Math.round((item.value / muridForPbd.length) * 100)
+                          muridForGrades.length > 0
+                            ? Math.round((item.value / muridForGrades.length) * 100)
                             : 0;
                         return (
                           <StudioTooltipContainer
-                            label={item.name}
+                            label={`Gred ${item.name}`}
                             rows={[
                               {
                                 name: 'Bilangan',
-                                value: `${item.value} (${pct}%)`,
+                                value: `${item.value} calon (${pct}%)`,
                                 color: item.color,
                               },
                             ]}
@@ -763,36 +847,42 @@ export function RingkasanView({
                 {/* Center Metric */}
                 <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
                   <span className="text-xl font-bold font-mono-tabular tabular-nums text-slate-900 dark:text-slate-100">
-                    {selectedPbd
-                      ? pbdDistribution.find((d) => d.name === selectedPbd)?.value ?? 0
-                      : muridForPbd.length}
+                    {selectedGradeBand
+                      ? gradeDistribution.find((d) => d.name === selectedGradeBand)?.value ?? 0
+                      : scopedGpmp !== null
+                        ? scopedGpmp.toFixed(2)
+                        : muridForGrades.length}
                   </span>
                   <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {selectedPbd ?? 'murid'}
+                    {selectedGradeBand
+                      ? selectedGradeBand
+                      : scopedGpmp !== null
+                        ? 'GPMP'
+                        : 'calon'}
                   </span>
                 </div>
               </div>
 
               {/* Interactive Legend Controls */}
               <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-                {pbdDistribution.map((item) => {
-                  const active = selectedPbd === item.name;
+                {gradeDistribution.map((item) => {
+                  const active = selectedGradeBand === item.name;
                   return (
                     <button
                       key={item.name}
                       type="button"
                       onClick={() =>
-                        setSelectedPbd((prev) => (prev === item.name ? null : item.name))
+                        setSelectedGradeBand((prev) => (prev === item.name ? null : item.name))
                       }
                       className={`inline-flex items-center gap-1.5 text-xs transition-opacity ${
-                        selectedPbd && !active ? 'opacity-40' : 'opacity-100'
+                        selectedGradeBand && !active ? 'opacity-40' : 'opacity-100'
                       } ${active ? 'font-semibold text-slate-900 dark:text-white underline underline-offset-4' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'}`}
                     >
                       <span
                         className="w-2.5 h-2.5 rounded-xs shrink-0"
                         style={{ backgroundColor: item.color }}
                       />
-                      <span>{item.name.replace('Tahap ', 'TP')}</span>
+                      <span>{item.short}</span>
                       <span className="font-mono-tabular text-[11px] text-slate-400">
                         {item.value}
                       </span>
@@ -1035,10 +1125,10 @@ export function RingkasanView({
             <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Senarai Murid Ditapis ({scopedMurid.length})
+                  Senarai Pelajar STPM Ditapis ({scopedMurid.length})
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Paparan pantas hasil pilihan pada carta analitik
+                  Paparan pantas hasil pilihan pada carta analitik 970
                 </p>
               </div>
               <button
@@ -1046,39 +1136,57 @@ export function RingkasanView({
                 onClick={() => onNavigate('murid')}
                 className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline whitespace-nowrap"
               >
-                Buka Modul Murid
+                Buka Modul Pelajar
                 <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </div>
             {scopedMurid.length === 0 ? (
               <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
-                Tiada murid sepadan dengan gabungan tapisan ini.
+                Tiada pelajar sepadan dengan gabungan tapisan ini.
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-slate-50 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
-                      <th className="px-5 py-2.5 font-semibold">Nama Murid</th>
-                      <th className="px-4 py-2.5 font-semibold">Tingkatan & Kelas</th>
-                      <th className="px-4 py-2.5 font-semibold">Status</th>
-                      <th className="px-4 py-2.5 font-semibold">Tahap PBD</th>
+                      <th className="px-5 py-2.5 font-semibold">Nama Pelajar</th>
+                      <th className="px-3 py-2.5 font-semibold">Penggal &amp; Kelas</th>
+                      <th className="px-3 py-2.5 font-semibold text-right">970/1</th>
+                      <th className="px-3 py-2.5 font-semibold text-right">970/2</th>
+                      <th className="px-3 py-2.5 font-semibold text-right">970/3</th>
+                      <th className="px-3 py-2.5 font-semibold text-right">Skor (%)</th>
+                      <th className="px-3 py-2.5 font-semibold text-center">Gred / NGMP</th>
+                      <th className="px-4 py-2.5 font-semibold">PBS</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {scopedMurid.slice(0, 8).map((m) => (
+                    {scopedMurid.slice(0, 10).map((m) => (
                       <tr key={m.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                        <td className="px-5 py-2.5 font-medium text-slate-900 dark:text-slate-100">
+                        <td className="px-5 py-2.5 font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">
                           {m.nama}
                         </td>
-                        <td className="px-4 py-2.5 text-slate-600 dark:text-slate-300">
-                          Tingkatan {m.tingkatan} · {m.kelas}
+                        <td className="px-3 py-2.5 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                          P{m.penggal} · {m.kelas}
                         </td>
-                        <td className="px-4 py-2.5 text-slate-600 dark:text-slate-300">
-                          {m.status}
+                        <td className="px-3 py-2.5 text-right font-mono-tabular tabular-nums text-slate-600 dark:text-slate-300">
+                          {m.markahP1 === null ? '-' : m.markahP1}
                         </td>
-                        <td className="px-4 py-2.5 font-mono-tabular font-semibold text-blue-700 dark:text-blue-400">
-                          {m.pencapaianPBD}
+                        <td className="px-3 py-2.5 text-right font-mono-tabular tabular-nums text-slate-600 dark:text-slate-300">
+                          {m.markahP2 === null ? '-' : m.markahP2}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono-tabular tabular-nums text-slate-600 dark:text-slate-300">
+                          {m.markahP3 === null ? '-' : m.markahP3}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono-tabular tabular-nums font-semibold text-slate-900 dark:text-slate-100">
+                          {m.markahKeseluruhan === null ? '-' : `${m.markahKeseluruhan.toFixed(1)}%`}
+                        </td>
+                        <td
+                          className={`px-3 py-2.5 text-center font-mono-tabular tabular-nums font-semibold whitespace-nowrap ${getGradeTextClass(m.gredSTPM)}`}
+                        >
+                          {m.gredSTPM === 'TH' ? 'TH' : `${m.gredSTPM} (${m.ngmp.toFixed(2)})`}
+                        </td>
+                        <td className="px-4 py-2.5 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                          {m.statusPBS}
                         </td>
                       </tr>
                     ))}
@@ -1159,7 +1267,7 @@ export function RingkasanView({
                     />
                   </div>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono-tabular tabular-nums">
-                    {formatRM(p.sebenar)} / {formatRM(p.bajet)} · {p.status}
+                    {p.penggal} · {formatRM(p.sebenar)} / {formatRM(p.bajet)} · {p.status}
                   </p>
                 </div>
               );
@@ -1228,7 +1336,7 @@ export function RingkasanView({
                       {p.nama}
                     </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                      {formatDateMY(p.tarikhMula)} · {p.tempat} · {p.guruBertanggungjawab}
+                      {p.penggal} · {formatDateMY(p.tarikhMula)} · {p.tempat} · {p.guruBertanggungjawab}
                     </p>
                   </div>
                   <span

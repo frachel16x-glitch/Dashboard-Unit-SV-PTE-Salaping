@@ -60,26 +60,26 @@ interface LoginScreenProps {
 
 const STUDIO_MODULES = [
   {
-    title: 'Murid & PBD',
-    subtitle: 'Tingkatan 1 – 5',
+    title: 'Pelajar & STPM 970',
+    subtitle: 'Penggal 1 – 3',
     bar: 'bg-blue-700',
     tone: 'blue' as const,
   },
   {
     title: 'Direktori Guru',
-    subtitle: 'Ahli Unit Seni Visual',
+    subtitle: 'Guru Akademik T6',
     bar: 'bg-fuchsia-600',
     tone: 'magenta' as const,
   },
   {
     title: 'Program',
-    subtitle: 'Takwim & Bajet',
+    subtitle: 'Takwim Penggal',
     bar: 'bg-amber-500',
     tone: 'amber' as const,
   },
   {
     title: 'Kewangan',
-    subtitle: 'Terimaan & Belanja',
+    subtitle: 'PCG Tingkatan 6',
     bar: 'bg-emerald-600',
     tone: 'emerald' as const,
   },
@@ -291,13 +291,13 @@ export function LoginScreen({
           className="lg:col-span-7 space-y-5"
         >
           <p className="text-sm font-medium text-blue-700 dark:text-blue-400">
-            PTE SMK Salaping, Kota Marudu
+            PTE SMK Salaping, Kota Marudu · Tingkatan 6 (STPM 970)
           </p>
           <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-slate-900 dark:text-slate-100 leading-[1.08] text-balance">
             Pengurusan Unit Seni Visual
           </h1>
           <p className="text-base text-slate-600 dark:text-slate-300 max-w-xl leading-relaxed">
-            Hab bersepadu bagi menyelaras data murid dan tahap PBD, direktori guru, perancangan program tahunan serta lejar kewangan PCG secara masa nyata dengan analitik interaktif.
+            Hab bersepadu Tingkatan 6 bagi menyelaras rekod calon dan markah STPM Seni Visual (970/1–970/3), kiraan NGMP/GPMP, status PBS, takwim mengikut penggal serta lejar kewangan PCG secara masa nyata.
           </p>
 
           {/* Interactive 4-Color Studio Swatch Strip */}

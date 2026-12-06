@@ -39,8 +39,8 @@ interface PengurusanViewProps {
 }
 
 const ROLE_LABELS: Record<UserRole, string> = {
-  admin: 'Admin (Ketua Panitia)',
-  guru: 'Guru PSV (Editor)',
+  admin: 'Admin (Ketua Unit)',
+  guru: 'Guru Akademik T6 (Editor)',
   lihat: 'Lihat Sahaja (Pentadbir)',
 };
 
@@ -71,7 +71,7 @@ export function PengurusanView({
       await onDataMutated?.();
       setFeedback({
         type: 'success',
-        text: `Data contoh berjaya diisi untuk tahun ${selectedYear} (5 murid, 2 guru, 3 program, 3 transaksi kewangan).`,
+        text: `Data contoh STPM 970 berjaya diisi untuk sesi ${selectedYear} (6 pelajar, 2 guru, 3 program, 3 transaksi PCG).`,
       });
     } catch (err) {
       setFeedback({
@@ -110,7 +110,7 @@ export function PengurusanView({
     const payload: BackupPayload = {
       exportedAt: new Date().toISOString(),
       school: 'PTE SMK Salaping, Kota Marudu',
-      version: '1.0',
+      version: '2.0-stpm970',
       data: {
         murid,
         guru,
@@ -233,7 +233,7 @@ export function PengurusanView({
                 Data Contoh Pengujian
               </h3>
               <p className="text-sm text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
-                Isi rekod rekaan PTE SMK Salaping (5 murid, 2 guru, 3 program, 3 transaksi kewangan) bagi tahun {selectedYear} untuk menguji paparan carta dan jadual. Semua data contoh boleh dipadam sekali gus.
+                Isi rekod rekaan PTE SMK Salaping (6 pelajar STPM 970, 2 guru, 3 program penggal 1–3, 3 transaksi PCG) bagi sesi {selectedYear} untuk menguji paparan carta GPMP dan jadual. Semua data contoh boleh dipadam sekali gus.
               </p>
             </div>
           </div>
@@ -261,7 +261,7 @@ export function PengurusanView({
           </div>
           {!isAdmin && (
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Hanya Ketua Panitia (Admin) boleh mengisi atau memadam data contoh.
+              Hanya Ketua Unit (Admin) boleh mengisi atau memadam data contoh.
             </p>
           )}
         </div>
@@ -325,7 +325,7 @@ export function PengurusanView({
 
         {!isAdmin ? (
           <div className="p-6 text-sm text-slate-600 dark:text-slate-400">
-            Pengurusan peranan pengguna lain hanya dibuka kepada akaun Ketua Panitia (Admin).
+            Pengurusan peranan pengguna lain hanya dibuka kepada akaun Ketua Unit (Admin).
           </div>
         ) : usersList.length === 0 ? (
           <div className="p-6 text-sm text-slate-500 dark:text-slate-400">
@@ -378,8 +378,8 @@ export function PengurusanView({
                         onChange={(e) => handleRoleChange(u, e.target.value as UserRole)}
                         className="min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 disabled:opacity-50"
                       >
-                        <option value="admin">Admin (Ketua Panitia)</option>
-                        <option value="guru">Guru PSV (Editor)</option>
+                        <option value="admin">Admin (Ketua Unit)</option>
+                        <option value="guru">Guru Akademik T6 (Editor)</option>
                         <option value="lihat">Lihat Sahaja (Pentadbir)</option>
                       </select>
                     </td>

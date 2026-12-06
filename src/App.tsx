@@ -13,10 +13,11 @@ import {
   LayoutDashboard,
   LogOut,
   Moon,
-  Palette,
   PauseCircle,
+  RotateCcw,
   Search,
   Settings2,
+  ShieldCheck,
   Sun,
   Upload,
   Users,
@@ -68,16 +69,20 @@ import {
 } from './services/panitiaService';
 import {
   isBootstrapAdminEmail,
+  isCemerlangStpm,
+  isLulusPenuhStpm,
   isValidEmail,
   normalizeEmail,
   sanitizeHttpUrl,
   SCHOOL_CODE,
   type AktivitiLogRecord,
   type DomainCollectionName,
+  type GredSTPM,
   type GuruRecord,
   type KewanganRecord,
   type ModuleId,
   type MuridRecord,
+  type PenggalSTPM,
   type PortalUser,
   type ProgramRecord,
   type UserProfile,
@@ -86,7 +91,7 @@ import {
 
 const NAV_ITEMS: { id: ModuleId; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'ringkasan', label: 'Ringkasan', icon: LayoutDashboard },
-  { id: 'murid', label: 'Murid', icon: GraduationCap },
+  { id: 'murid', label: 'Pelajar', icon: GraduationCap },
   { id: 'guru', label: 'Guru', icon: Users },
   { id: 'program', label: 'Program', icon: CalendarClock },
   { id: 'kewangan', label: 'Kewangan', icon: Wallet },
@@ -94,10 +99,19 @@ const NAV_ITEMS: { id: ModuleId; label: string; icon: typeof LayoutDashboard }[]
 ];
 
 const ROLE_DISPLAY: Record<UserRole, string> = {
-  admin: 'Admin (Ketua Panitia)',
-  guru: 'Guru PSV',
+  admin: 'Admin (Ketua Unit)',
+  guru: 'Guru Akademik T6',
   lihat: 'Lihat Sahaja',
 };
+
+function getStpmGradeToneClass(gred: GredSTPM): string {
+  if (gred === 'A' || gred === 'A-') return 'text-fuchsia-700 dark:text-fuchsia-400';
+  if (gred === 'B+' || gred === 'B' || gred === 'B-') return 'text-blue-700 dark:text-blue-400';
+  if (gred === 'C+' || gred === 'C') return 'text-emerald-700 dark:text-emerald-400';
+  if (gred === 'C-' || gred === 'D+' || gred === 'D') return 'text-amber-700 dark:text-amber-400';
+  if (gred === 'F') return 'text-rose-700 dark:text-rose-400';
+  return 'text-slate-400 dark:text-slate-500';
+}
 
 function DashboardApp() {
   const [authReady, setAuthReady] = useState(false);
@@ -111,6 +125,7 @@ function DashboardApp() {
 
   const [activeModule, setActiveModule] = useState<ModuleId>('ringkasan');
   const [selectedYear, setSelectedYear] = useState<number | 'all'>(CURRENT_ACADEMIC_YEAR);
+  const [selectedPenggal, setSelectedPenggal] = useState<'all' | PenggalSTPM>('all');
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return localStorage.getItem('panitia-psv-theme') === 'dark';
@@ -420,13 +435,15 @@ function DashboardApp() {
     };
   }, [authReady, currentUser, userProfile, effectiveRole, refreshAllData]);
 
-  // Year-filtered lists
+  // Year & Penggal STPM filtered lists
   const filteredMurid = useMemo(
     () =>
-      selectedYear === 'all'
-        ? muridList
-        : muridList.filter((m) => m.tahunAkademik === selectedYear),
-    [muridList, selectedYear]
+      muridList.filter((m) => {
+        if (selectedYear !== 'all' && m.tahunAkademik !== selectedYear) return false;
+        if (selectedPenggal !== 'all' && m.penggal !== selectedPenggal) return false;
+        return true;
+      }),
+    [muridList, selectedYear, selectedPenggal]
   );
 
   const filteredGuru = useMemo(
@@ -439,19 +456,56 @@ function DashboardApp() {
 
   const filteredProgram = useMemo(
     () =>
-      selectedYear === 'all'
-        ? programList
-        : programList.filter((p) => p.tahunAkademik === selectedYear),
-    [programList, selectedYear]
+      programList.filter((p) => {
+        if (selectedYear !== 'all' && p.tahunAkademik !== selectedYear) return false;
+        if (
+          selectedPenggal !== 'all' &&
+          p.penggal !== 'Sepanjang Tahun' &&
+          p.penggal !== `Penggal ${selectedPenggal}`
+        ) {
+          return false;
+        }
+        return true;
+      }),
+    [programList, selectedYear, selectedPenggal]
   );
 
   const filteredKewangan = useMemo(
     () =>
-      selectedYear === 'all'
-        ? kewanganList
-        : kewanganList.filter((k) => k.tahunAkademik === selectedYear),
-    [kewanganList, selectedYear]
+      kewanganList.filter((k) => {
+        if (selectedYear !== 'all' && k.tahunAkademik !== selectedYear) return false;
+        if (
+          selectedPenggal !== 'all' &&
+          k.penggal !== 'Sepanjang Tahun' &&
+          k.penggal !== `Penggal ${selectedPenggal}`
+        ) {
+          return false;
+        }
+        return true;
+      }),
+    [kewanganList, selectedYear, selectedPenggal]
   );
+
+  const muridSummary = useMemo(() => {
+    const graded = filteredMurid.filter((m) => m.gredSTPM !== 'TH');
+    const gpmp =
+      graded.length > 0
+        ? graded.reduce((acc, m) => acc + (Number(m.ngmp) || 0), 0) / graded.length
+        : null;
+    const lulusPenuh = graded.filter((m) => isLulusPenuhStpm(m.gredSTPM)).length;
+    const cemerlang = graded.filter((m) => isCemerlangStpm(m.gredSTPM)).length;
+    const pbsSiap = filteredMurid.filter(
+      (m) => m.statusPBS === 'Selesai' || m.statusPBS === 'Disahkan'
+    ).length;
+    return {
+      total: filteredMurid.length,
+      dinilai: graded.length,
+      gpmp,
+      lulusPct: graded.length > 0 ? Math.round((lulusPenuh / graded.length) * 100) : 0,
+      cemerlang,
+      pbsSiap,
+    };
+  }, [filteredMurid]);
 
   const hasSampleData = useMemo(
     () =>
@@ -464,8 +518,13 @@ function DashboardApp() {
 
   const defaultAcademicYear =
     selectedYear === 'all' ? CURRENT_ACADEMIC_YEAR : selectedYear;
+  const defaultPenggal: PenggalSTPM = selectedPenggal === 'all' ? 1 : selectedPenggal;
   const academicYearLabel =
     selectedYear === 'all' ? 'Semua Tahun' : String(selectedYear);
+  const penggalLabel =
+    selectedPenggal === 'all' ? 'Semua Penggal' : `Penggal ${selectedPenggal}`;
+  const printScopeLabel =
+    selectedPenggal === 'all' ? academicYearLabel : `${academicYearLabel} · ${penggalLabel}`;
 
   const handlePasswordSignIn = async (rawEmail: string, password: string): Promise<boolean> => {
     if (!supabase) return false;
@@ -731,7 +790,7 @@ function DashboardApp() {
     if (!currentUser) return;
     const imported = await batchImportMurid(rows, currentUser, defaultAcademicYear);
     if (imported > 0) {
-      showToast(`${imported} rekod murid berjaya diimport.`);
+      showToast(`${imported} rekod pelajar STPM berjaya diimport.`);
       await refreshAllData(true);
     }
   };
@@ -803,7 +862,7 @@ function DashboardApp() {
                 Pengurusan Unit Seni Visual
               </p>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                PTE SMK Salaping, Kota Marudu
+                PTE SMK Salaping · STPM 970
               </p>
             </div>
           </div>
@@ -934,6 +993,29 @@ function DashboardApp() {
                 </select>
               </div>
 
+              <div>
+                <label htmlFor="penggal-select" className="sr-only">
+                  Penggal STPM
+                </label>
+                <select
+                  id="penggal-select"
+                  value={String(selectedPenggal)}
+                  onChange={(e) =>
+                    setSelectedPenggal(
+                      e.target.value === 'all'
+                        ? 'all'
+                        : (Number(e.target.value) as PenggalSTPM)
+                    )
+                  }
+                  className="glass-control min-h-[36px] px-2.5 py-1.5 text-xs font-medium rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                >
+                  <option value="all">Semua Penggal</option>
+                  <option value="1">Penggal 1</option>
+                  <option value="2">Penggal 2</option>
+                  <option value="3">Penggal 3</option>
+                </select>
+              </div>
+
               <button
                 type="button"
                 onClick={() => setGlassMode((g) => !g)}
@@ -1009,7 +1091,7 @@ function DashboardApp() {
         {/* Read-Only Notice for Viewer Role */}
         {effectiveRole === 'lihat' && (
           <div className="bg-amber-50 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-900/60 px-4 sm:px-6 py-2.5 text-xs text-amber-900 dark:text-amber-200 no-print">
-            Anda log masuk dalam mod <strong>Lihat Sahaja</strong> ({displayName}). Hubungi Ketua Panitia (Admin) untuk menaik taraf akses kepada Guru PSV jika anda perlu menambah atau menyunting rekod.
+            Anda log masuk dalam mod <strong>Lihat Sahaja</strong> ({displayName}). Hubungi Ketua Unit (Admin) untuk menaik taraf akses kepada Guru Akademik T6 jika anda perlu menambah atau menyunting rekod.
           </div>
         )}
 
@@ -1017,7 +1099,7 @@ function DashboardApp() {
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
-              key={`${activeModule}-${selectedYear}`}
+              key={`${activeModule}-${selectedYear}-${selectedPenggal}`}
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
@@ -1033,6 +1115,7 @@ function DashboardApp() {
               loading={dataLoading}
               userRole={effectiveRole}
               academicYearLabel={academicYearLabel}
+              penggalLabel={selectedPenggal === 'all' ? undefined : penggalLabel}
               onNavigate={setActiveModule}
               onQuickAdd={(mod) => openAddModal(mod)}
             />
@@ -1045,7 +1128,47 @@ function DashboardApp() {
               loading={dataLoading}
               userRole={effectiveRole}
               currentUid={currentUser.uid}
-              academicYearLabel={academicYearLabel}
+              academicYearLabel={printScopeLabel}
+              topSlot={
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="studio-panel bg-white/82 dark:bg-[#0C1322]/78 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/60 rounded-xl p-4">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">Jumlah Calon</p>
+                    <p className="text-2xl font-bold font-mono-tabular tabular-nums text-slate-900 dark:text-slate-100 mt-1">
+                      {muridSummary.total}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                      {muridSummary.dinilai} mempunyai markah
+                    </p>
+                  </div>
+                  <div className="studio-panel bg-white/82 dark:bg-[#0C1322]/78 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/60 rounded-xl p-4">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">GPMP Semasa (970)</p>
+                    <p className="text-2xl font-bold font-mono-tabular tabular-nums text-fuchsia-700 dark:text-fuchsia-400 mt-1">
+                      {muridSummary.gpmp === null ? '-' : muridSummary.gpmp.toFixed(2)}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                      {muridSummary.cemerlang} cemerlang (A / A-)
+                    </p>
+                  </div>
+                  <div className="studio-panel bg-white/82 dark:bg-[#0C1322]/78 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/60 rounded-xl p-4">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">Lulus Penuh (≥ C)</p>
+                    <p className="text-2xl font-bold font-mono-tabular tabular-nums text-emerald-700 dark:text-emerald-400 mt-1">
+                      {muridSummary.dinilai > 0 ? `${muridSummary.lulusPct}%` : '-'}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                      NGMP 2.00 ke atas
+                    </p>
+                  </div>
+                  <div className="studio-panel bg-white/82 dark:bg-[#0C1322]/78 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/60 rounded-xl p-4">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">PBS 970/3 Siap</p>
+                    <p className="text-2xl font-bold font-mono-tabular tabular-nums text-blue-700 dark:text-blue-400 mt-1">
+                      {muridSummary.pbsSiap} / {muridSummary.total}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                      Selesai &amp; disahkan
+                    </p>
+                  </div>
+                </div>
+              }
               extraToolbarActions={
                 effectiveRole === 'admin' || effectiveRole === 'guru' ? (
                   <button
@@ -1071,42 +1194,118 @@ function DashboardApp() {
                 })
               }
               renderCell={(item, key) => {
-                if (key === 'tingkatan') return `Tingkatan ${item.tingkatan}`;
+                if (key === 'nama') {
+                  return (
+                    <div className="min-w-[160px]">
+                      <p className="font-medium text-slate-900 dark:text-slate-100">{item.nama}</p>
+                      {item.catatan && (
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[220px]">
+                          {item.catatan}
+                        </p>
+                      )}
+                    </div>
+                  );
+                }
+                if (key === 'penggal') {
+                  return (
+                    <span className="font-mono-tabular font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                      P{item.penggal}
+                    </span>
+                  );
+                }
+                if (key === 'markahP1') {
+                  return item.markahP1 === null ? (
+                    <span className="text-slate-400 dark:text-slate-500">-</span>
+                  ) : (
+                    item.markahP1.toFixed(1).replace(/\.0$/, '')
+                  );
+                }
+                if (key === 'markahP2') {
+                  return item.markahP2 === null ? (
+                    <span className="text-slate-400 dark:text-slate-500">-</span>
+                  ) : (
+                    item.markahP2.toFixed(1).replace(/\.0$/, '')
+                  );
+                }
+                if (key === 'markahP3') {
+                  return item.markahP3 === null ? (
+                    <span className="text-slate-400 dark:text-slate-500">-</span>
+                  ) : (
+                    item.markahP3.toFixed(1).replace(/\.0$/, '')
+                  );
+                }
+                if (key === 'markahKeseluruhan') {
+                  return item.markahKeseluruhan === null ? (
+                    <span className="text-slate-400 dark:text-slate-500">-</span>
+                  ) : (
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">
+                      {item.markahKeseluruhan.toFixed(1)}%
+                    </span>
+                  );
+                }
+                if (key === 'gredSTPM') {
+                  return (
+                    <span
+                      className={`font-mono-tabular font-semibold whitespace-nowrap ${getStpmGradeToneClass(item.gredSTPM)}`}
+                    >
+                      {item.gredSTPM === 'TH'
+                        ? 'TH'
+                        : `${item.gredSTPM} (${item.ngmp.toFixed(2)})`}
+                    </span>
+                  );
+                }
+                if (key === 'statusPBS') {
+                  if (item.statusPBS === 'Disahkan') {
+                    return (
+                      <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-medium whitespace-nowrap">
+                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        Disahkan
+                      </span>
+                    );
+                  }
+                  if (item.statusPBS === 'Selesai') {
+                    return (
+                      <span className="inline-flex items-center gap-1.5 text-blue-700 dark:text-blue-400 font-medium whitespace-nowrap">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        Selesai
+                      </span>
+                    );
+                  }
+                  if (item.statusPBS === 'Dalam Proses') {
+                    return (
+                      <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-400 font-medium whitespace-nowrap">
+                        <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        Dalam Proses
+                      </span>
+                    );
+                  }
+                  return (
+                    <span className="text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                      Belum Mula
+                    </span>
+                  );
+                }
                 if (key === 'status') {
                   if (item.status === 'Aktif') {
                     return (
-                      <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-medium">
+                      <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-medium whitespace-nowrap">
                         <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                         Aktif
                       </span>
                     );
                   }
-                  if (item.status === 'Kelab dan Bakat') {
+                  if (item.status === 'Calon Ulangan') {
                     return (
-                      <span className="inline-flex items-center gap-1.5 text-blue-700 dark:text-blue-400 font-medium">
-                        <Palette className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        Kelab dan Bakat
+                      <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-400 font-medium whitespace-nowrap">
+                        <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        Calon Ulangan
                       </span>
                     );
                   }
                   return (
-                    <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                    <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400 whitespace-nowrap">
                       <PauseCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       Berpindah
-                    </span>
-                  );
-                }
-                if (key === 'pencapaianPBD') {
-                  return (
-                    <span className="font-mono-tabular font-semibold text-slate-800 dark:text-slate-100">
-                      {item.pencapaianPBD}
-                    </span>
-                  );
-                }
-                if (key === 'catatan') {
-                  return (
-                    <span className="text-slate-600 dark:text-slate-400 max-w-xs block truncate">
-                      {item.catatan || '-'}
                     </span>
                   );
                 }
@@ -1145,7 +1344,7 @@ function DashboardApp() {
               loading={dataLoading}
               userRole={effectiveRole}
               currentUid={currentUser.uid}
-              academicYearLabel={academicYearLabel}
+              academicYearLabel={printScopeLabel}
               onAdd={() => openAddModal('program')}
               onEdit={(item) =>
                 openEditModal('program', item as unknown as Record<string, unknown>)
@@ -1227,7 +1426,7 @@ function DashboardApp() {
               loading={dataLoading}
               userRole={effectiveRole}
               currentUid={currentUser.uid}
-              academicYearLabel={academicYearLabel}
+              academicYearLabel={printScopeLabel}
               topSlot={<KewanganSummaryAndChart records={filteredKewangan} />}
               onAdd={() => openAddModal('kewangan')}
               onEdit={(item) =>
@@ -1310,6 +1509,7 @@ function DashboardApp() {
         fields={getActiveFormConfig().fields}
         initialValues={formState.editingItem}
         defaultAcademicYear={defaultAcademicYear}
+        defaultPenggal={defaultPenggal}
         saving={formSaving}
         onClose={() => setFormState((prev) => ({ ...prev, open: false }))}
         onSubmit={handleFormSubmit}
@@ -1327,6 +1527,7 @@ function DashboardApp() {
       <CsvImportModal
         open={csvModalOpen}
         defaultAcademicYear={defaultAcademicYear}
+        defaultPenggal={defaultPenggal}
         onClose={() => setCsvModalOpen(false)}
         onImport={handleCsvImport}
       />

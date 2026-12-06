@@ -60,14 +60,20 @@ export function GlobalSearchModal({
       if (
         m.nama.toLowerCase().includes(q) ||
         m.kelas.toLowerCase().includes(q) ||
-        m.pencapaianPBD.toLowerCase().includes(q)
+        m.gredSTPM.toLowerCase().includes(q) ||
+        m.statusPBS.toLowerCase().includes(q) ||
+        `penggal ${m.penggal}`.includes(q)
       ) {
+        const gradeText =
+          m.gredSTPM === 'TH'
+            ? 'Gred TH'
+            : `Gred ${m.gredSTPM} (${m.ngmp.toFixed(2)})`;
         hits.push({
           id: `m-${m.id}`,
           modulId: 'murid',
-          modulLabel: 'Murid',
+          modulLabel: 'Pelajar',
           title: m.nama,
-          subtitle: `Tingkatan ${m.tingkatan} · ${m.kelas} · ${m.pencapaianPBD}`,
+          subtitle: `Penggal ${m.penggal} · ${m.kelas} · ${gradeText} · PBS ${m.statusPBS}`,
         });
       }
     }
@@ -92,6 +98,7 @@ export function GlobalSearchModal({
       if (
         p.nama.toLowerCase().includes(q) ||
         p.tempat.toLowerCase().includes(q) ||
+        p.penggal.toLowerCase().includes(q) ||
         p.guruBertanggungjawab.toLowerCase().includes(q)
       ) {
         hits.push({
@@ -99,7 +106,7 @@ export function GlobalSearchModal({
           modulId: 'program',
           modulLabel: 'Program',
           title: p.nama,
-          subtitle: `${p.tarikhMula} · ${p.tempat} · ${p.status}`,
+          subtitle: `${p.penggal} · ${p.tarikhMula} · ${p.tempat} · ${p.status}`,
         });
       }
     }
@@ -108,6 +115,7 @@ export function GlobalSearchModal({
       if (
         k.butiran.toLowerCase().includes(q) ||
         k.noResit.toLowerCase().includes(q) ||
+        k.penggal.toLowerCase().includes(q) ||
         k.kategori.toLowerCase().includes(q)
       ) {
         hits.push({
@@ -115,7 +123,7 @@ export function GlobalSearchModal({
           modulId: 'kewangan',
           modulLabel: 'Kewangan',
           title: k.butiran,
-          subtitle: `${k.jenis} · ${formatRM(k.amaun)} · ${k.tarikh}`,
+          subtitle: `${k.penggal} · ${k.jenis} · ${formatRM(k.amaun)} · ${k.tarikh}`,
         });
       }
     }
@@ -145,74 +153,77 @@ export function GlobalSearchModal({
             onClick={(e) => e.stopPropagation()}
             className="glass-modal w-full max-w-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden"
           >
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-slate-200 dark:border-slate-800">
-          <Search className="w-5 h-5 text-slate-400 shrink-0" aria-hidden="true" />
-          <label htmlFor="global-search-input" id="global-search-title" className="sr-only">
-            Carian global merentas semua modul
-          </label>
-          <input
-            id="global-search-input"
-            type="search"
-            autoFocus
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Cari murid, guru, program atau transaksi kewangan..."
-            className="flex-1 bg-transparent text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none min-h-[36px]"
-          />
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Tutup carian global"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+            <div className="flex items-center gap-3 px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+              <Search className="w-5 h-5 text-slate-400 shrink-0" aria-hidden="true" />
+              <label htmlFor="global-search-input" id="global-search-title" className="sr-only">
+                Carian global merentas semua modul
+              </label>
+              <input
+                id="global-search-input"
+                type="search"
+                autoFocus
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Cari pelajar STPM, gred, penggal, guru, program atau kewangan..."
+                className="flex-1 bg-transparent text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none min-h-[36px]"
+              />
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Tutup carian global"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
 
-        <div className="max-h-96 overflow-y-auto p-2">
-          {query.trim() === '' ? (
-            <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
-              Taip kata kunci untuk mencari rekod merentas semua modul Unit Seni Visual.
+            <div className="max-h-96 overflow-y-auto p-2">
+              {query.trim() === '' ? (
+                <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
+                  Taip kata kunci untuk mencari rekod merentas semua modul Unit Seni Visual (970).
+                </div>
+              ) : results.length === 0 ? (
+                <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
+                  Tiada padanan ditemui bagi &ldquo;{query}&rdquo;.
+                </div>
+              ) : (
+                <ul className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                  {results.map((hit) => (
+                    <li key={hit.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectModule(hit.modulId);
+                          onClose();
+                        }}
+                        className="w-full text-left px-3.5 py-2.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center justify-between gap-3 transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-semibold text-blue-700 dark:text-blue-400">
+                              {hit.modulLabel}
+                            </span>
+                            <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                              ·
+                            </span>
+                            <span className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
+                              {hit.title}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                            {hit.subtitle}
+                          </p>
+                        </div>
+                        <ArrowRight
+                          className="w-4 h-4 text-slate-400 shrink-0"
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
-          ) : results.length === 0 ? (
-            <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
-              Tiada padanan ditemui bagi "{query}".
-            </div>
-          ) : (
-            <ul className="divide-y divide-slate-100 dark:divide-slate-800/80">
-              {results.map((hit) => (
-                <li key={hit.id}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSelectModule(hit.modulId);
-                      onClose();
-                    }}
-                    className="w-full text-left px-3.5 py-2.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 flex items-center justify-between gap-3 transition-colors"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-semibold text-blue-700 dark:text-blue-400">
-                          {hit.modulLabel}
-                        </span>
-                        <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
-                          ·
-                        </span>
-                        <span className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
-                          {hit.title}
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                        {hit.subtitle}
-                      </p>
-                    </div>
-                    <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
           </motion.div>
         </motion.div>
       )}

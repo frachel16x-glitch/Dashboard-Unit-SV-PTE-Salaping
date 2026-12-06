@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { AlertTriangle, LogOut, RotateCcw } from 'lucide-react';
+import { supabase } from '../lib/supabase';
 
 interface Props {
   children: ReactNode;
@@ -52,6 +53,16 @@ export class ErrorBoundary extends Component<Props, State> {
     window.location.reload();
   };
 
+  private handleSignOut = async (): Promise<void> => {
+    try {
+      await supabase?.auth.signOut();
+    } catch {
+      // Abaikan ralat log keluar
+    }
+    this.setState({ hasError: false, errorMessage: '', isPermissionError: false });
+    window.location.reload();
+  };
+
   public render(): ReactNode {
     if (this.state.hasError) {
       return (
@@ -77,7 +88,17 @@ export class ErrorBoundary extends Component<Props, State> {
             <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 text-xs font-mono text-slate-700 dark:text-slate-300 break-words">
               {this.state.errorMessage}
             </div>
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {supabase && (
+                <button
+                  type="button"
+                  onClick={() => void this.handleSignOut()}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 whitespace-nowrap"
+                >
+                  <LogOut className="w-4 h-4" aria-hidden="true" />
+                  Log Keluar
+                </button>
+              )}
               <button
                 type="button"
                 onClick={this.handleReset}

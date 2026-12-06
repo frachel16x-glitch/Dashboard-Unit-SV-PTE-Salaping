@@ -82,11 +82,16 @@ export function GenericDataTable<T extends BaseAuditFields>({
     return [...filtered].sort((a, b) => {
       const valA = a[sortKey];
       const valB = b[sortKey];
+      const aEmpty = valA === null || valA === undefined || valA === '';
+      const bEmpty = valB === null || valB === undefined || valB === '';
+      if (aEmpty && bEmpty) return 0;
+      if (aEmpty) return 1;
+      if (bEmpty) return -1;
       if (typeof valA === 'number' && typeof valB === 'number') {
         return sortDir === 'asc' ? valA - valB : valB - valA;
       }
-      const strA = String(valA ?? '').toLowerCase();
-      const strB = String(valB ?? '').toLowerCase();
+      const strA = String(valA).toLowerCase();
+      const strB = String(valB).toLowerCase();
       return sortDir === 'asc'
         ? strA.localeCompare(strB, 'ms')
         : strB.localeCompare(strA, 'ms');

@@ -1,9 +1,13 @@
 import { getSupabaseClient, handleDatabaseError, OperationType } from '../lib/supabase';
 import {
+  computeStpmResult,
   isBootstrapAdminEmail,
   normalizeEmail,
+  parseNullableMark,
   sanitizeHttpUrl,
   SCHOOL_CODE,
+  VALID_PENGGAL_REKOD,
+  VALID_STATUS_PBS,
   type AktivitiLogRecord,
   type DomainCollectionName,
   type GuruRecord,
@@ -12,10 +16,12 @@ import {
   type KewanganRecord,
   type MuridRecord,
   type MuridStatus,
+  type PenggalRekod,
+  type PenggalSTPM,
   type PortalUser,
   type ProgramRecord,
   type ProgramStatus,
-  type TahapPBD,
+  type StatusPBS,
   type TindakanLog,
   type UserProfile,
   type UserRole,
@@ -74,15 +80,61 @@ export function mapProfileRow(row: DbRow): UserProfile {
   };
 }
 
+function normalizePenggalSTPM(raw: unknown): PenggalSTPM {
+  const num = Math.trunc(Number(raw));
+  if (num === 2) return 2;
+  if (num === 3) return 3;
+  return 1;
+}
+
+function normalizePenggalRekod(raw: unknown): PenggalRekod {
+  const str = String(raw ?? '').trim();
+  if (VALID_PENGGAL_REKOD.includes(str as PenggalRekod)) {
+    return str as PenggalRekod;
+  }
+  return 'Sepanjang Tahun';
+}
+
+function normalizeMuridStatus(raw: unknown): MuridStatus {
+  const str = String(raw ?? '').trim();
+  if (str === 'Calon Ulangan') return 'Calon Ulangan';
+  if (str === 'Berpindah') return 'Berpindah';
+  // Serasi ke belakang jika baris lama masih menyimpan 'Kelab dan Bakat'
+  return 'Aktif';
+}
+
+function normalizeStatusPBS(raw: unknown): StatusPBS {
+  const str = String(raw ?? '').trim();
+  if (VALID_STATUS_PBS.includes(str as StatusPBS)) {
+    return str as StatusPBS;
+  }
+  return 'Belum Mula';
+}
+
 export function mapMuridRow(row: DbRow): MuridRecord {
+  const rawPenggal =
+    row.penggal !== undefined && row.penggal !== null
+      ? row.penggal
+      : Math.min(3, Math.max(1, Number(row.tingkatan ?? 1)));
+  const markahP1 = parseNullableMark(row.markah_p1);
+  const markahP2 = parseNullableMark(row.markah_p2);
+  const markahP3 = parseNullableMark(row.markah_p3);
+  const computed = computeStpmResult(markahP1, markahP2, markahP3);
+
   return {
     id: String(row.id ?? ''),
     nama: String(row.nama ?? ''),
-    tingkatan: Number(row.tingkatan ?? 1),
+    penggal: normalizePenggalSTPM(rawPenggal),
     kelas: String(row.kelas ?? ''),
     jantina: row.jantina === 'Perempuan' ? 'Perempuan' : 'Lelaki',
-    status: String(row.status ?? 'Aktif') as MuridStatus,
-    pencapaianPBD: String(row.pencapaian_pbd ?? 'Tahap 4') as TahapPBD,
+    status: normalizeMuridStatus(row.status),
+    markahP1,
+    markahP2,
+    markahP3,
+    markahKeseluruhan: computed.markahKeseluruhan,
+    gredSTPM: computed.gredSTPM,
+    ngmp: computed.ngmp,
+    statusPBS: normalizeStatusPBS(row.status_pbs),
     catatan: String(row.catatan ?? ''),
     tahunAkademik: Number(row.tahun_akademik ?? new Date().getFullYear()),
     schoolCode: SCHOOL_CODE,
@@ -117,6 +169,7 @@ export function mapProgramRow(row: DbRow): ProgramRecord {
   return {
     id: String(row.id ?? ''),
     nama: String(row.nama ?? ''),
+    penggal: normalizePenggalRekod(row.penggal),
     tarikhMula: String(row.tarikh_mula ?? ''),
     tarikhTamat: String(row.tarikh_tamat ?? ''),
     tempat: String(row.tempat ?? ''),
@@ -140,6 +193,7 @@ export function mapKewanganRow(row: DbRow): KewanganRecord {
   return {
     id: String(row.id ?? ''),
     tarikh: String(row.tarikh ?? ''),
+    penggal: normalizePenggalRekod(row.penggal),
     butiran: String(row.butiran ?? ''),
     jenis: (row.jenis === 'Terimaan' ? 'Terimaan' : 'Belanja') as KewanganJenis,
     kategori: String(row.kategori ?? 'Bahan seni') as KewanganKategori,
@@ -178,25 +232,30 @@ function toDbDomainColumns(
   switch (collectionName) {
     case 'murid': {
       const nama = clampString(raw.nama, 150);
-      const tingkatan = clampInt(raw.tingkatan, 1, 5, 1);
+      const rawPenggal =
+        raw.penggal !== undefined && raw.penggal !== null ? raw.penggal : raw.tingkatan;
+      const penggal = clampInt(rawPenggal, 1, 3, 1);
       const jantina = raw.jantina === 'Perempuan' ? 'Perempuan' : 'Lelaki';
-      const validStatuses = ['Aktif', 'Kelab dan Bakat', 'Berpindah'];
-      const status = validStatuses.includes(String(raw.status))
-        ? String(raw.status)
-        : 'Aktif';
-      const validPbd = ['Tahap 1', 'Tahap 2', 'Tahap 3', 'Tahap 4', 'Tahap 5', 'Tahap 6'];
-      const pencapaianPBD = validPbd.includes(String(raw.pencapaianPBD))
-        ? String(raw.pencapaianPBD)
-        : 'Tahap 4';
+      const status = normalizeMuridStatus(raw.status);
+      const markahP1 = parseNullableMark(raw.markahP1 ?? raw.markah_p1);
+      const markahP2 = parseNullableMark(raw.markahP2 ?? raw.markah_p2);
+      const markahP3 = parseNullableMark(raw.markahP3 ?? raw.markah_p3);
+      const computed = computeStpmResult(markahP1, markahP2, markahP3);
+      const statusPBS = normalizeStatusPBS(raw.statusPBS ?? raw.status_pbs);
       return {
         displayLabel: nama,
         dbColumns: {
           nama,
-          tingkatan,
-          kelas: clampString(raw.kelas, 60),
+          penggal,
+          kelas: clampString(raw.kelas, 60) || '6 Seni 1',
           jantina,
           status,
-          pencapaian_pbd: pencapaianPBD,
+          markah_p1: markahP1,
+          markah_p2: markahP2,
+          markah_p3: markahP3,
+          gred_stpm: computed.gredSTPM,
+          ngmp: computed.ngmp,
+          status_pbs: statusPBS,
           catatan: clampString(raw.catatan, 500),
           tahun_akademik: tahunAkademik,
         },
@@ -219,6 +278,7 @@ function toDbDomainColumns(
     }
     case 'program': {
       const nama = clampString(raw.nama, 200);
+      const penggal = normalizePenggalRekod(raw.penggal);
       const validStatus = ['Dirancang', 'Sedang berjalan', 'Selesai', 'Ditunda'];
       const status = validStatus.includes(String(raw.status))
         ? String(raw.status)
@@ -234,6 +294,7 @@ function toDbDomainColumns(
         displayLabel: nama,
         dbColumns: {
           nama,
+          penggal,
           tarikh_mula: tarikhMula,
           tarikh_tamat: tarikhTamat,
           tempat: clampString(raw.tempat, 150),
@@ -249,6 +310,7 @@ function toDbDomainColumns(
     }
     case 'kewangan': {
       const butiran = clampString(raw.butiran, 250);
+      const penggal = normalizePenggalRekod(raw.penggal);
       const jenis = raw.jenis === 'Terimaan' ? 'Terimaan' : 'Belanja';
       const validKat = ['Bahan seni', 'Program', 'Peralatan', 'Lain-lain'];
       const kategori = validKat.includes(String(raw.kategori))
@@ -262,6 +324,7 @@ function toDbDomainColumns(
         displayLabel: butiran,
         dbColumns: {
           tarikh,
+          penggal,
           butiran,
           jenis,
           kategori,
@@ -444,10 +507,11 @@ export async function createRecord(
     handleDatabaseError(error, OperationType.CREATE, `${collectionName}/${id}`);
   }
 
+  const modulLabel = collectionName === 'murid' ? 'PELAJAR' : collectionName.toUpperCase();
   await logActivity(
     user,
     'Tambah',
-    collectionName.toUpperCase(),
+    modulLabel,
     `Menambah rekod: ${displayLabel || id}`
   ).catch(() => undefined);
 
@@ -474,10 +538,11 @@ export async function updateRecord(
     handleDatabaseError(error, OperationType.UPDATE, `${collectionName}/${id}`);
   }
 
+  const modulLabel = collectionName === 'murid' ? 'PELAJAR' : collectionName.toUpperCase();
   await logActivity(
     user,
     'Sunting',
-    collectionName.toUpperCase(),
+    modulLabel,
     `Menyunting rekod: ${displayLabel || id}`
   ).catch(() => undefined);
 }
@@ -499,10 +564,11 @@ export async function deleteRecord(
     handleDatabaseError(error, OperationType.DELETE, `${collectionName}/${id}`);
   }
 
+  const modulLabel = collectionName === 'murid' ? 'PELAJAR' : collectionName.toUpperCase();
   await logActivity(
     user,
     'Padam',
-    collectionName.toUpperCase(),
+    modulLabel,
     `Memadam rekod: ${recordLabel}`
   ).catch(() => undefined);
 }
@@ -539,8 +605,8 @@ export async function batchImportMurid(
   await logActivity(
     user,
     'Import',
-    'MURID',
-    `Mengimport ${toInsert.length} rekod murid melalui CSV`
+    'PELAJAR',
+    `Mengimport ${toInsert.length} rekod pelajar STPM 970 melalui CSV`
   ).catch(() => undefined);
 
   return toInsert.length;
@@ -590,83 +656,131 @@ export async function seedSampleData(
     created_by_name: userName,
   };
 
+  const buildSampleStudent = (s: {
+    nama: string;
+    penggal: PenggalSTPM;
+    kelas: string;
+    jantina: 'Lelaki' | 'Perempuan';
+    status: MuridStatus;
+    p1: number | null;
+    p2: number | null;
+    p3: number | null;
+    statusPBS: StatusPBS;
+    catatan: string;
+  }) => {
+    const res = computeStpmResult(s.p1, s.p2, s.p3);
+    return {
+      id: generateDocId('sample_murid'),
+      nama: s.nama,
+      penggal: s.penggal,
+      kelas: s.kelas,
+      jantina: s.jantina,
+      status: s.status,
+      markah_p1: s.p1,
+      markah_p2: s.p2,
+      markah_p3: s.p3,
+      gred_stpm: res.gredSTPM,
+      ngmp: res.ngmp,
+      status_pbs: s.statusPBS,
+      catatan: s.catatan,
+      ...baseAudit,
+    };
+  };
+
   const sampleMurid = [
-    {
-      id: generateDocId('sample_murid'),
-      nama: 'Alvinus Majutin',
-      tingkatan: 1,
-      kelas: '1 Bestari',
-      jantina: 'Lelaki',
-      status: 'Aktif',
-      pencapaian_pbd: 'Tahap 4',
-      catatan: 'Kreatif dalam lakaran asas dan garisan.',
-      ...baseAudit,
-    },
-    {
-      id: generateDocId('sample_murid'),
-      nama: 'Nurul Aisyah binti Jamil',
-      tingkatan: 2,
-      kelas: '2 Cekal',
-      jantina: 'Perempuan',
-      status: 'Kelab dan Bakat',
-      pencapaian_pbd: 'Tahap 5',
-      catatan: 'Wakil sekolah bagi pertandingan poster alam sekitar.',
-      ...baseAudit,
-    },
-    {
-      id: generateDocId('sample_murid'),
-      nama: 'Brandon Lee Ming',
-      tingkatan: 3,
-      kelas: '3 Arif',
-      jantina: 'Lelaki',
-      status: 'Aktif',
-      pencapaian_pbd: 'Tahap 4',
-      catatan: 'Menguasai teknik perspektif dua titik lenyap.',
-      ...baseAudit,
-    },
-    {
-      id: generateDocId('sample_murid'),
+    buildSampleStudent({
       nama: 'Elvira Jane Gompul',
-      tingkatan: 4,
-      kelas: '4 Seni',
+      penggal: 3,
+      kelas: '6 Seni 1',
       jantina: 'Perempuan',
-      status: 'Kelab dan Bakat',
-      pencapaian_pbd: 'Tahap 6',
-      catatan: 'Cemerlang dalam projek seni halus catan akrilik.',
-      ...baseAudit,
-    },
-    {
-      id: generateDocId('sample_murid'),
+      status: 'Aktif',
+      p1: 84,
+      p2: 80,
+      p3: 88,
+      statusPBS: 'Disahkan',
+      catatan: 'PBS 970/3: Catan akrilik motif warisan Rungus Kota Marudu.',
+    }),
+    buildSampleStudent({
       nama: 'Mohd Syafiq bin Razak',
-      tingkatan: 5,
-      kelas: '5 Wawasan',
+      penggal: 3,
+      kelas: '6 Seni 1',
       jantina: 'Lelaki',
       status: 'Aktif',
-      pencapaian_pbd: 'Tahap 5',
-      catatan: 'Fokus kerja kursus Kertas 3 SPM PSV.',
-      ...baseAudit,
-    },
+      p1: 72,
+      p2: 75,
+      p3: 78,
+      statusPBS: 'Selesai',
+      catatan: 'PBS 970/3: Arca timbulan bertema ekologi Sungai Bandau.',
+    }),
+    buildSampleStudent({
+      nama: 'Nurul Aisyah binti Jamil',
+      penggal: 2,
+      kelas: '6 Seni 2',
+      jantina: 'Perempuan',
+      status: 'Aktif',
+      p1: 68,
+      p2: 71,
+      p3: null,
+      statusPBS: 'Dalam Proses',
+      catatan: 'Fokus ujian amali lukisan alam benda 970/2 & draf portfolio PBS.',
+    }),
+    buildSampleStudent({
+      nama: 'Alvinus Majutin',
+      penggal: 2,
+      kelas: '6 Seni 2',
+      jantina: 'Lelaki',
+      status: 'Calon Ulangan',
+      p1: 52,
+      p2: 61,
+      p3: null,
+      statusPBS: 'Dalam Proses',
+      catatan: 'Mendaftar ulangan kertas 970/1 (Apresiasi) untuk tingkatkan NGMP.',
+    }),
+    buildSampleStudent({
+      nama: 'Brandon Lee Ming',
+      penggal: 1,
+      kelas: '6 Seni 1',
+      jantina: 'Lelaki',
+      status: 'Aktif',
+      p1: 77,
+      p2: null,
+      p3: null,
+      statusPBS: 'Belum Mula',
+      catatan: 'Cemerlang esei kritikan & sejarah seni Malaysia 970/1.',
+    }),
+    buildSampleStudent({
+      nama: 'Vanessa binti Majin',
+      penggal: 1,
+      kelas: '6 Seni 2',
+      jantina: 'Perempuan',
+      status: 'Aktif',
+      p1: 44,
+      p2: null,
+      p3: null,
+      statusPBS: 'Belum Mula',
+      catatan: 'Bimbingan intensif struktur jawapan apresiasi 970/1.',
+    }),
   ];
 
   const sampleGuru = [
     {
       id: generateDocId('sample_guru'),
       nama: 'Cikgu Norazlina binti Osman',
-      jawatan: 'Ketua Panitia',
-      kelas_diajar: '4 Seni, 5 Wawasan',
-      opsyen: 'Pendidikan Seni Visual',
+      jawatan: 'Ketua Unit Seni Visual',
+      kelas_diajar: '6 Seni 1 (P1 & P3)',
+      opsyen: 'Seni Visual STPM (970)',
       no_telefon: '013-8812450',
-      emel: 'g-norazlina@moe-dl.edu.my',
+      emel: 'norazlina.sv@gmail.com',
       ...baseAudit,
     },
     {
       id: generateDocId('sample_guru'),
       nama: 'Cikgu Hendry Petrus',
-      jawatan: 'Guru PSV',
-      kelas_diajar: '1 Bestari, 2 Cekal, 3 Arif',
+      jawatan: 'Penyelaras PBS 970/3',
+      kelas_diajar: '6 Seni 2 (P1, P2 & P3)',
       opsyen: 'Seni Halus & Reka Bentuk',
       no_telefon: '019-5523180',
-      emel: 'g-hendry@moe-dl.edu.my',
+      emel: 'hendry.petrus@gmail.com',
       ...baseAudit,
     },
   ];
@@ -675,42 +789,45 @@ export async function seedSampleData(
   const sampleProgram = [
     {
       id: generateDocId('sample_prog'),
-      nama: 'Bengkel Asas Catan Akrilik & Batik Kontemporari',
-      tarikh_mula: addDaysIso(4),
-      tarikh_tamat: addDaysIso(5),
-      tempat: 'Bilik Seni SMK Salaping',
+      nama: 'Bengkel Teknik Menjawab 970/1 Apresiasi Seni Visual',
+      penggal: 'Penggal 1',
+      tarikh_mula: `${currentYearPrefix}-02-14`,
+      tarikh_tamat: `${currentYearPrefix}-02-15`,
+      tempat: 'Studio Seni PTE SMK Salaping',
       penganjur: 'Unit Seni Visual PTE SMK Salaping',
-      bajet: 450,
-      perbelanjaan_sebenar: 0,
-      status: 'Dirancang',
+      bajet: 380,
+      perbelanjaan_sebenar: 340,
+      status: 'Selesai',
       guru_bertanggungjawab: 'Cikgu Norazlina binti Osman',
-      kertas_kerja_url: 'https://drive.google.com',
-      ...baseAudit,
-    },
-    {
-      id: generateDocId('sample_prog'),
-      nama: 'Pameran Karya Murid & Minggu Kesenian Kota Marudu',
-      tarikh_mula: addDaysIso(18),
-      tarikh_tamat: addDaysIso(20),
-      tempat: 'Dewan Terbuka SMK Salaping',
-      penganjur: 'Unit Seni Visual & Kelab Seni',
-      bajet: 800,
-      perbelanjaan_sebenar: 150,
-      status: 'Sedang berjalan',
-      guru_bertanggungjawab: 'Cikgu Hendry Petrus',
       kertas_kerja_url: '',
       ...baseAudit,
     },
     {
       id: generateDocId('sample_prog'),
-      nama: 'Klinik Kerja Kursus Kertas 3 PSV SPM',
-      tarikh_mula: `${currentYearPrefix}-02-14`,
-      tarikh_tamat: `${currentYearPrefix}-02-15`,
-      tempat: 'Bilik Seni SMK Salaping',
+      nama: 'Klinik Amali Lukisan Alam Benda & Perspektif (970/2)',
+      penggal: 'Penggal 2',
+      tarikh_mula: addDaysIso(5),
+      tarikh_tamat: addDaysIso(6),
+      tempat: 'Studio Seni PTE SMK Salaping',
       penganjur: 'Unit Seni Visual PTE SMK Salaping',
-      bajet: 350,
-      perbelanjaan_sebenar: 320,
-      status: 'Selesai',
+      bajet: 520,
+      perbelanjaan_sebenar: 120,
+      status: 'Dirancang',
+      guru_bertanggungjawab: 'Cikgu Hendry Petrus',
+      kertas_kerja_url: 'https://drive.google.com',
+      ...baseAudit,
+    },
+    {
+      id: generateDocId('sample_prog'),
+      nama: 'Pameran & Pentaksiran Penghasilan Karya PBS STPM (970/3)',
+      penggal: 'Penggal 3',
+      tarikh_mula: addDaysIso(19),
+      tarikh_tamat: addDaysIso(21),
+      tempat: 'Dewan Terbuka PTE SMK Salaping',
+      penganjur: 'Unit Seni Visual & MPP Tingkatan 6',
+      bajet: 950,
+      perbelanjaan_sebenar: 260,
+      status: 'Sedang berjalan',
       guru_bertanggungjawab: 'Cikgu Norazlina binti Osman',
       kertas_kerja_url: '',
       ...baseAudit,
@@ -721,30 +838,33 @@ export async function seedSampleData(
     {
       id: generateDocId('sample_kew'),
       tarikh: `${currentYearPrefix}-01-20`,
-      butiran: 'Peruntukan Geran Per Kapita (PCG) Unit Seni Visual Fasa 1',
+      penggal: 'Sepanjang Tahun',
+      butiran: 'Peruntukan Geran Per Kapita (PCG) Tingkatan 6 Seni Visual',
       jenis: 'Terimaan',
       kategori: 'Lain-lain',
-      amaun: 2400,
-      no_resit: `PCG-${currentYearPrefix}-001`,
+      amaun: 3200,
+      no_resit: `PCG-T6-${currentYearPrefix}-001`,
       ...baseAudit,
     },
     {
       id: generateDocId('sample_kew'),
-      tarikh: `${currentYearPrefix}-02-10`,
-      butiran: 'Pembelian kertas lukisan, kanvas dan cat akrilik',
+      tarikh: `${currentYearPrefix}-02-12`,
+      penggal: 'Penggal 2',
+      butiran: 'Pembelian kertas katrij, pensel arang & fixative amali 970/2',
       jenis: 'Belanja',
       kategori: 'Bahan seni',
-      amaun: 540.5,
+      amaun: 640.5,
       no_resit: 'RES-KM-104',
       ...baseAudit,
     },
     {
       id: generateDocId('sample_kew'),
       tarikh: `${currentYearPrefix}-03-18`,
-      butiran: 'Pembelian set alat ukiran lino dan berus lukisan',
+      penggal: 'Penggal 3',
+      butiran: 'Kanvas, cat akrilik, medium tekstur & bingkai pameran PBS 970/3',
       jenis: 'Belanja',
       kategori: 'Peralatan',
-      amaun: 385,
+      amaun: 785,
       no_resit: 'RES-KM-129',
       ...baseAudit,
     },
@@ -763,7 +883,7 @@ export async function seedSampleData(
     user,
     'Data Contoh',
     'SISTEM',
-    `Mengisi data contoh (5 murid, 2 guru, 3 program, 3 transaksi kewangan) bagi tahun ${tahunAkademik}`
+    `Mengisi data contoh STPM 970 (6 pelajar, 2 guru, 3 program, 3 transaksi PCG) bagi sesi ${tahunAkademik}`
   ).catch(() => undefined);
 }
 
