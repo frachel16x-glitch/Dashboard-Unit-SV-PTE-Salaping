@@ -1,5 +1,3 @@
-import type { Timestamp } from 'firebase/firestore';
-
 export type UserRole = 'admin' | 'guru' | 'lihat';
 
 export type ModuleId = 'ringkasan' | 'murid' | 'guru' | 'program' | 'kewangan' | 'pengguna';
@@ -24,6 +22,31 @@ export function isAllowedPortalEmail(email: string | null | undefined): boolean 
   return isDelimaEmail(email) || isBootstrapAdminEmail(email);
 }
 
+/**
+ * Sahkan URL supaya hanya skim http:// atau https:// dibenarkan (elak javascript: / data:).
+ */
+export function sanitizeHttpUrl(raw: unknown, maxLen = 500): string {
+  const trimmed = String(raw ?? '').trim().slice(0, maxLen);
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString().slice(0, maxLen);
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+export interface PortalUser {
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+  displayName: string;
+  photoURL: string;
+}
+
 export interface UserProfile {
   id: string;
   uid: string;
@@ -31,8 +54,8 @@ export interface UserProfile {
   email: string;
   photoURL?: string;
   role: UserRole;
-  createdAt?: Timestamp | null;
-  updatedAt?: Timestamp | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
 }
 
 export interface BaseAuditFields {
@@ -42,8 +65,8 @@ export interface BaseAuditFields {
   isSample: boolean;
   createdBy: string;
   createdByName: string;
-  createdAt?: Timestamp | null;
-  updatedAt?: Timestamp | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
 }
 
 export type MuridStatus = 'Aktif' | 'Kelab dan Bakat' | 'Berpindah';
@@ -105,7 +128,7 @@ export interface AktivitiLogRecord {
   schoolCode: typeof SCHOOL_CODE;
   userId: string;
   userName: string;
-  createdAt?: Timestamp | null;
+  createdAt?: string | null;
 }
 
 export type DomainCollectionName = 'murid' | 'guru' | 'program' | 'kewangan';

@@ -1,0 +1,197 @@
+import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
+import {
+  DELIMA_DOMAIN,
+  normalizeEmail,
+  sanitizeHttpUrl,
+  type PortalUser,
+} from '../types/panitia';
+
+const rawUrl = (import.meta.env.VITE_SUPABASE_URL ?? '').trim();
+const rawAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim();
+
+function isValidSupabaseUrl(url: string): boolean {
+  if (!url || url.includes('YOUR_PROJECT_REF')) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+export const isSupabaseConfigured: boolean =
+  isValidSupabaseUrl(rawUrl) &&
+  rawAnonKey.length > 20 &&
+  !rawAnonKey.includes('YOUR_SUPABASE_ANON_KEY');
+
+export const supabase: SupabaseClient | null = isSupabaseConfigured
+  ? createClient(rawUrl, rawAnonKey, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+        flowType: 'pkce',
+      },
+    })
+  : null;
+
+export function getSupabaseClient(): SupabaseClient {
+  if (!supabase) {
+    throw new Error(
+      'Sambungan Supabase belum dikonfigurasi. Sila tetapkan VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY dalam panel Secrets.'
+    );
+  }
+  return supabase;
+}
+
+export function mapSupabaseUser(user: User): PortalUser {
+  const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+  const rawName =
+    (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
+    (typeof meta.name === 'string' && meta.name.trim()) ||
+    user.email ||
+    'Pengguna PSV';
+  const rawPhoto =
+    (typeof meta.avatar_url === 'string' && meta.avatar_url) ||
+    (typeof meta.picture === 'string' && meta.picture) ||
+    '';
+
+  const email = normalizeEmail(user.email);
+  const emailVerified = Boolean(
+    user.email_confirmed_at ||
+      user.confirmed_at ||
+      meta.email_verified === true
+  );
+
+  return {
+    uid: user.id,
+    email,
+    emailVerified,
+    displayName: rawName.slice(0, 120),
+    photoURL: sanitizeHttpUrl(rawPhoto),
+  };
+}
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface AuthErrorDetail {
+  title: string;
+  message: string;
+  code?: string;
+  hint?: string;
+  redirectOrigin?: string;
+}
+
+export function handleDatabaseError(
+  error: unknown,
+  operationType: OperationType,
+  path: string
+): never {
+  const rawErr = error as { message?: string; code?: string; hint?: string } | null;
+  const code = typeof rawErr?.code === 'string' ? rawErr.code : '';
+  const msg =
+    typeof rawErr?.message === 'string'
+      ? rawErr.message
+      : error instanceof Error
+        ? error.message
+        : String(error ?? 'Ralat pangkalan data');
+
+  const lower = msg.toLowerCase();
+  let friendly = msg;
+  if (code === '42501' || lower.includes('row-level security') || lower.includes('permission')) {
+    friendly = `permission denied: Akses ditolak oleh polisi keselamatan (RLS) bagi operasi ${operationType} pada "${path}".`;
+  } else if (code === '42P01' || lower.includes('does not exist') || lower.includes('schema cache')) {
+    friendly = `Jadual "${path}" belum ditemui dalam Supabase. Sila jalankan skrip supabase/schema.sql di SQL Editor Supabase terlebih dahulu.`;
+  } else if (code === '23514' || lower.includes('check constraint')) {
+    friendly = `Data tidak memenuhi had pengesahan pangkalan data bagi "${path}". Sila semak input anda.`;
+  }
+
+  const info = {
+    error: friendly,
+    code: code || undefined,
+    operationType,
+    path,
+  };
+  console.error('Supabase Error:', JSON.stringify(info));
+  throw new Error(JSON.stringify(info));
+}
+
+export function formatSupabaseAuthError(error: unknown): AuthErrorDetail {
+  const errObj = error as { message?: string; code?: string; status?: number } | null;
+  const rawMessage =
+    typeof errObj?.message === 'string'
+      ? errObj.message
+      : error instanceof Error
+        ? error.message
+        : String(error ?? '');
+  const code = typeof errObj?.code === 'string' ? errObj.code : undefined;
+  const lower = rawMessage.toLowerCase();
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+
+  if (lower.includes('provider is not enabled') || lower.includes('unsupported provider')) {
+    return {
+      title: 'Log Masuk Google Belum Diaktifkan di Supabase',
+      message:
+        'Penyedia Google OAuth belum dihidupkan dalam projek Supabase anda.',
+      hint:
+        'Buka Supabase Dashboard → Authentication → Providers → Google, aktifkan dan masukkan Client ID/Secret Google anda (atau guna tab Kod E-mel DELIMa di bawah).',
+      code: code || 'provider_disabled',
+      redirectOrigin: origin || undefined,
+    };
+  }
+
+  if (lower.includes('redirect_uri') || lower.includes('redirect url')) {
+    return {
+      title: 'URL Pengalihan Belum Dibenarkan',
+      message: `URL "${origin}" perlu didaftarkan dalam senarai Redirect URLs Supabase.`,
+      hint:
+        'Buka Supabase Dashboard → Authentication → URL Configuration dan tambah URL ini pada Site URL / Redirect URLs.',
+      code: code || 'invalid_redirect_url',
+      redirectOrigin: origin || undefined,
+    };
+  }
+
+  if (lower.includes('rate limit') || errObj?.status === 429) {
+    return {
+      title: 'Terlalu Banyak Percubaan',
+      message:
+        'Had penghantaran sementara dicapai. Sila tunggu beberapa minit sebelum mencuba semula.',
+      code: code || 'over_email_send_rate_limit',
+    };
+  }
+
+  if (lower.includes('expired') || lower.includes('invalid') && lower.includes('otp')) {
+    return {
+      title: 'Kod Pengesahan Tidak Sah atau Tamat Tempoh',
+      message:
+        'Kod 6 digit yang dimasukkan tidak sepadan atau telah tamat tempoh.',
+      hint: 'Sila minta kod baharu ke e-mel DELIMa anda dan cuba semula.',
+      code: code || 'otp_expired',
+    };
+  }
+
+  if (lower.includes('fetch') || lower.includes('network')) {
+    return {
+      title: 'Ralat Sambungan Rangkaian',
+      message:
+        'Gagal menghubungi pelayan Supabase. Semak sambungan internet dan URL projek anda.',
+      hint: `Pastikan VITE_SUPABASE_URL sah dan rangkaian tidak menyekat domain supabase.co.`,
+      code: code || 'network_error',
+    };
+  }
+
+  return {
+    title: 'Pengesahan Gagal',
+    message:
+      rawMessage || 'Log masuk tidak dapat diselesaikan. Sila cuba semula.',
+    hint: `Pastikan anda menggunakan akaun rasmi DELIMa (@${DELIMA_DOMAIN}).`,
+    code,
+  };
+}

@@ -7,7 +7,6 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import type { User } from 'firebase/auth';
 import {
   clearSampleData,
   importBackupJson,
@@ -20,13 +19,14 @@ import type {
   GuruRecord,
   KewanganRecord,
   MuridRecord,
+  PortalUser,
   ProgramRecord,
   UserProfile,
   UserRole,
 } from '../types/panitia';
 
 interface PengurusanViewProps {
-  currentUser: User;
+  currentUser: PortalUser;
   userRole: UserRole;
   usersList: UserProfile[];
   murid: MuridRecord[];
@@ -35,6 +35,7 @@ interface PengurusanViewProps {
   kewangan: KewanganRecord[];
   selectedYear: number;
   hasSampleData: boolean;
+  onDataMutated?: () => Promise<void> | void;
 }
 
 const ROLE_LABELS: Record<UserRole, string> = {
@@ -53,6 +54,7 @@ export function PengurusanView({
   kewangan,
   selectedYear,
   hasSampleData,
+  onDataMutated,
 }: PengurusanViewProps) {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(
@@ -66,6 +68,7 @@ export function PengurusanView({
     setFeedback(null);
     try {
       await seedSampleData(currentUser, selectedYear);
+      await onDataMutated?.();
       setFeedback({
         type: 'success',
         text: `Data contoh berjaya diisi untuk tahun ${selectedYear} (5 murid, 2 guru, 3 program, 3 transaksi kewangan).`,
@@ -85,6 +88,7 @@ export function PengurusanView({
     setFeedback(null);
     try {
       const count = await clearSampleData(currentUser);
+      await onDataMutated?.();
       setFeedback({
         type: 'success',
         text:
@@ -152,6 +156,7 @@ export function PengurusanView({
         throw new Error('Format fail sandaran JSON tidak sah.');
       }
       const total = await importBackupJson(parsed, currentUser, selectedYear);
+      await onDataMutated?.();
       setFeedback({
         type: 'success',
         text: `Berjaya memulihkan ${total} rekod daripada fail sandaran JSON.`,
@@ -178,6 +183,7 @@ export function PengurusanView({
     setFeedback(null);
     try {
       await updateUserRole(target.uid, nextRole, target.displayName, currentUser);
+      await onDataMutated?.();
       setFeedback({
         type: 'success',
         text: `Peranan ${target.displayName} telah dikemas kini kepada ${ROLE_LABELS[nextRole]}.`,

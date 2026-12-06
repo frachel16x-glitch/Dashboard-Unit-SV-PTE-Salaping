@@ -1,21 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
-import {
-  onAuthStateChanged,
-  signInWithPopup,
-  signOut,
-  type User,
-} from 'firebase/auth';
-import {
-  collection,
-  doc,
-  getDoc,
-  onSnapshot,
-  query,
-  serverTimestamp,
-  setDoc,
-  where,
-} from 'firebase/firestore';
+import type { Session } from '@supabase/supabase-js';
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -62,19 +47,23 @@ import {
   type ModuleConfig,
 } from './config/modules';
 import {
-  auth,
-  db,
-  delimaProvider,
-  formatFirebaseAuthError,
-  googleProvider,
-  handleFirestoreError,
-  OperationType,
+  formatSupabaseAuthError,
+  isSupabaseConfigured,
+  mapSupabaseUser,
+  supabase,
   type AuthErrorDetail,
-} from './lib/firebase';
+} from './lib/supabase';
 import {
   batchImportMurid,
   createRecord,
   deleteRecord,
+  ensureUserProfile,
+  fetchAktivitiLogList,
+  fetchAllProfiles,
+  fetchGuruList,
+  fetchKewanganList,
+  fetchMuridList,
+  fetchProgramList,
   updateRecord,
 } from './services/panitiaService';
 import {
@@ -82,6 +71,7 @@ import {
   isAllowedPortalEmail,
   isBootstrapAdminEmail,
   normalizeEmail,
+  sanitizeHttpUrl,
   SCHOOL_CODE,
   type AktivitiLogRecord,
   type DomainCollectionName,
@@ -89,6 +79,7 @@ import {
   type KewanganRecord,
   type ModuleId,
   type MuridRecord,
+  type PortalUser,
   type ProgramRecord,
   type UserProfile,
   type UserRole,
@@ -111,10 +102,12 @@ const ROLE_DISPLAY: Record<UserRole, string> = {
 
 function DashboardApp() {
   const [authReady, setAuthReady] = useState(false);
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [currentUser, setCurrentUser] = useState<PortalUser | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
-  const [authLoadingMode, setAuthLoadingMode] = useState<'delima' | 'admin' | null>(null);
+  const [authLoadingMode, setAuthLoadingMode] = useState<
+    'delima' | 'admin' | 'otp-send' | 'otp-verify' | null
+  >(null);
   const [authError, setAuthError] = useState<AuthErrorDetail | null>(null);
   const [asyncError, setAsyncError] = useState<Error | null>(null);
 
@@ -210,17 +203,23 @@ function DashboardApp() {
     return () => window.removeEventListener('keydown', handler);
   }, [currentUser]);
 
-  // Firebase Auth & User Profile Sync
+  // Supabase Auth & User Profile Sync
   useEffect(() => {
-    let unsubProfile: (() => void) | undefined;
+    if (!supabase || !isSupabaseConfigured) {
+      setCurrentUser(null);
+      setUserProfile(null);
+      setAuthReady(true);
+      setDataLoading(false);
+      return;
+    }
 
-    const unsubAuth = onAuthStateChanged(auth, async (user) => {
-      if (unsubProfile) {
-        unsubProfile();
-        unsubProfile = undefined;
-      }
+    let cancelled = false;
+    const client = supabase;
 
-      if (!user) {
+    const handleSession = async (session: Session | null) => {
+      if (cancelled) return;
+
+      if (!session?.user) {
         setCurrentUser(null);
         setUserProfile(null);
         setAuthReady(true);
@@ -228,24 +227,26 @@ function DashboardApp() {
         return;
       }
 
-      // Sahkan e-mel dan kuat kuasakan polisi akaun DELIMa (@moe-dl.edu.my) sebelum akses Firestore
-      if (!user.emailVerified) {
+      const mapped = mapSupabaseUser(session.user);
+
+      // Sahkan e-mel dan kuat kuasakan polisi akaun DELIMa (@moe-dl.edu.my) sebelum akses data
+      if (!mapped.emailVerified) {
         setCurrentUser(null);
         setUserProfile(null);
         setAuthReady(true);
         setDataLoading(false);
         setAuthError({
           title: 'E-mel Akaun Belum Disahkan',
-          message: `Akaun "${user.email || 'tidak diketahui'}" belum mempunyai pengesahan e-mel daripada Google.`,
+          message: `Akaun "${mapped.email || 'tidak diketahui'}" belum mempunyai pengesahan e-mel.`,
           hint: `Sila log masuk menggunakan akaun rasmi DELIMa (@${DELIMA_DOMAIN}) yang aktif.`,
           code: 'policy/email-unverified',
         });
-        await signOut(auth).catch(() => undefined);
+        await client.auth.signOut().catch(() => undefined);
         return;
       }
 
-      if (!isAllowedPortalEmail(user.email)) {
-        const rejectedEmail = user.email || 'tidak diketahui';
+      if (!isAllowedPortalEmail(mapped.email)) {
+        const rejectedEmail = mapped.email || 'tidak diketahui';
         setCurrentUser(null);
         setUserProfile(null);
         setAuthReady(true);
@@ -256,61 +257,57 @@ function DashboardApp() {
           hint: `Sila gunakan e-mel rasmi DELIMa KPM yang berakhir dengan @${DELIMA_DOMAIN} (contoh: g-12345678@${DELIMA_DOMAIN}).`,
           code: 'policy/delima-only',
         });
-        await signOut(auth).catch(() => undefined);
+        await client.auth.signOut().catch(() => undefined);
         return;
       }
 
       setAuthError(null);
-      setCurrentUser(user);
+      setCurrentUser(mapped);
 
-      const userRef = doc(db, 'users', user.uid);
       try {
-        const snap = await getDoc(userRef);
-        if (!snap.exists()) {
-          const isBootstrapAdmin =
-            isBootstrapAdminEmail(user.email) && user.emailVerified;
-          const initialRole: UserRole = isBootstrapAdmin ? 'admin' : 'lihat';
-          await setDoc(userRef, {
-            uid: user.uid,
-            displayName: (user.displayName || user.email || 'Pengguna PSV').slice(0, 120),
-            email: normalizeEmail(user.email).slice(0, 200),
-            ...(user.photoURL ? { photoURL: user.photoURL.slice(0, 500) } : {}),
-            role: initialRole,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
+        const profile = await ensureUserProfile(mapped);
+        if (!cancelled) {
+          setUserProfile(profile);
+          setAuthReady(true);
         }
       } catch (err) {
-        try {
-          handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
-        } catch (wrapped) {
-          setAsyncError(wrapped as Error);
-        }
-        setAuthReady(true);
-        return;
-      }
-
-      unsubProfile = onSnapshot(
-        userRef,
-        (docSnap) => {
-          if (docSnap.exists()) {
-            setUserProfile({ id: docSnap.id, ...(docSnap.data() as Omit<UserProfile, 'id'>) });
-          }
+        if (!cancelled) {
+          setAsyncError(err instanceof Error ? err : new Error(String(err)));
           setAuthReady(true);
-        },
-        (err) => {
-          try {
-            handleFirestoreError(err, OperationType.GET, `users/${user.uid}`);
-          } catch (wrapped) {
-            setAsyncError(wrapped as Error);
-          }
         }
-      );
+      }
+    };
+
+    void client.auth
+      .getSession()
+      .then(({ data, error }) => {
+        if (error) {
+          if (!cancelled) {
+            setAuthError(formatSupabaseAuthError(error));
+            setAuthReady(true);
+            setDataLoading(false);
+          }
+          return;
+        }
+        return handleSession(data.session);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setAuthError(formatSupabaseAuthError(err));
+          setAuthReady(true);
+          setDataLoading(false);
+        }
+      });
+
+    const {
+      data: { subscription },
+    } = client.auth.onAuthStateChange((_event, session) => {
+      void handleSession(session);
     });
 
     return () => {
-      unsubAuth();
-      if (unsubProfile) unsubProfile();
+      cancelled = true;
+      subscription.unsubscribe();
     };
   }, []);
 
@@ -325,153 +322,101 @@ function DashboardApp() {
     return userProfile?.role ?? 'lihat';
   }, [currentUser, userProfile]);
 
-  // Real-time Firestore Collection Listeners (only after auth & userProfile are ready)
+  const refreshAllData = useCallback(
+    async (silent = false) => {
+      if (!supabase || !currentUser || !userProfile) return;
+      if (!silent) setDataLoading(true);
+      try {
+        const [murid, guru, program, kewangan, logs] = await Promise.all([
+          fetchMuridList(),
+          fetchGuruList(),
+          fetchProgramList(),
+          fetchKewanganList(),
+          fetchAktivitiLogList(),
+        ]);
+        setMuridList(murid);
+        setGuruList(guru);
+        setProgramList(program);
+        setKewanganList(kewangan);
+        setLogsList(logs);
+
+        if (effectiveRole === 'admin') {
+          const profiles = await fetchAllProfiles();
+          setUsersList(profiles);
+        } else {
+          setUsersList([]);
+        }
+      } catch (err) {
+        setAsyncError(err instanceof Error ? err : new Error(String(err)));
+      } finally {
+        setDataLoading(false);
+      }
+    },
+    [currentUser, userProfile, effectiveRole]
+  );
+
+  // Muat data awal + langganan Supabase Realtime (hanya selepas auth & profil disahkan)
   useEffect(() => {
-    if (!authReady || !currentUser || !userProfile) {
+    if (!authReady || !currentUser || !userProfile || !supabase) {
       return;
     }
 
-    setDataLoading(true);
-    const loadedFlags = {
-      murid: false,
-      guru: false,
-      program: false,
-      kewangan: false,
-    };
-    const markLoaded = (k: keyof typeof loadedFlags) => {
-      loadedFlags[k] = true;
-      if (
-        loadedFlags.murid &&
-        loadedFlags.guru &&
-        loadedFlags.program &&
-        loadedFlags.kewangan
-      ) {
-        setDataLoading(false);
-      }
-    };
+    const client = supabase;
+    void refreshAllData(false);
 
-    const unsubMurid = onSnapshot(
-      query(collection(db, 'murid'), where('schoolCode', '==', SCHOOL_CODE)),
-      (snap) => {
-        setMuridList(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MuridRecord, 'id'>) }))
-        );
-        markLoaded('murid');
-      },
-      (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'murid');
-        } catch (wrapped) {
-          setAsyncError(wrapped as Error);
+    const channel = client
+      .channel(`panitia-psv-${SCHOOL_CODE}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'murid' },
+        () => {
+          void fetchMuridList().then(setMuridList).catch(() => undefined);
         }
-      }
-    );
-
-    const unsubGuru = onSnapshot(
-      query(collection(db, 'guru'), where('schoolCode', '==', SCHOOL_CODE)),
-      (snap) => {
-        setGuruList(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<GuruRecord, 'id'>) }))
-        );
-        markLoaded('guru');
-      },
-      (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'guru');
-        } catch (wrapped) {
-          setAsyncError(wrapped as Error);
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'guru' },
+        () => {
+          void fetchGuruList().then(setGuruList).catch(() => undefined);
         }
-      }
-    );
-
-    const unsubProgram = onSnapshot(
-      query(collection(db, 'program'), where('schoolCode', '==', SCHOOL_CODE)),
-      (snap) => {
-        setProgramList(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ProgramRecord, 'id'>) }))
-        );
-        markLoaded('program');
-      },
-      (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'program');
-        } catch (wrapped) {
-          setAsyncError(wrapped as Error);
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'program' },
+        () => {
+          void fetchProgramList().then(setProgramList).catch(() => undefined);
         }
-      }
-    );
-
-    const unsubKewangan = onSnapshot(
-      query(collection(db, 'kewangan'), where('schoolCode', '==', SCHOOL_CODE)),
-      (snap) => {
-        setKewanganList(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<KewanganRecord, 'id'>) }))
-        );
-        markLoaded('kewangan');
-      },
-      (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'kewangan');
-        } catch (wrapped) {
-          setAsyncError(wrapped as Error);
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'kewangan' },
+        () => {
+          void fetchKewanganList().then(setKewanganList).catch(() => undefined);
         }
-      }
-    );
-
-    const unsubLogs = onSnapshot(
-      query(collection(db, 'aktiviti_log'), where('schoolCode', '==', SCHOOL_CODE)),
-      (snap) => {
-        const items = snap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<AktivitiLogRecord, 'id'>),
-        }));
-        items.sort((a, b) => {
-          const tA = a.createdAt?.toMillis ? a.createdAt.toMillis() : 0;
-          const tB = b.createdAt?.toMillis ? b.createdAt.toMillis() : 0;
-          return tB - tA;
-        });
-        setLogsList(items);
-      },
-      (err) => {
-        try {
-          handleFirestoreError(err, OperationType.LIST, 'aktiviti_log');
-        } catch (wrapped) {
-          setAsyncError(wrapped as Error);
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'aktiviti_log' },
+        () => {
+          void fetchAktivitiLogList().then(setLogsList).catch(() => undefined);
         }
-      }
-    );
-
-    let unsubUsers: (() => void) | undefined;
-    if (effectiveRole === 'admin') {
-      unsubUsers = onSnapshot(
-        collection(db, 'users'),
-        (snap) => {
-          const list = snap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<UserProfile, 'id'>),
-          }));
-          list.sort((a, b) => a.displayName.localeCompare(b.displayName, 'ms'));
-          setUsersList(list);
-        },
-        (err) => {
-          try {
-            handleFirestoreError(err, OperationType.LIST, 'users');
-          } catch (wrapped) {
-            setAsyncError(wrapped as Error);
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'profiles' },
+        () => {
+          void ensureUserProfile(currentUser).then(setUserProfile).catch(() => undefined);
+          if (effectiveRole === 'admin') {
+            void fetchAllProfiles().then(setUsersList).catch(() => undefined);
           }
         }
-      );
-    }
+      )
+      .subscribe();
 
     return () => {
-      unsubMurid();
-      unsubGuru();
-      unsubProgram();
-      unsubKewangan();
-      unsubLogs();
-      if (unsubUsers) unsubUsers();
+      void client.removeChannel(channel);
     };
-  }, [authReady, currentUser, userProfile, effectiveRole]);
+  }, [authReady, currentUser, userProfile, effectiveRole, refreshAllData]);
 
   // Year-filtered lists
   const filteredMurid = useMemo(
@@ -520,38 +465,99 @@ function DashboardApp() {
   const academicYearLabel =
     selectedYear === 'all' ? 'Semua Tahun' : String(selectedYear);
 
-  const handleSignIn = async (mode: 'delima' | 'admin' = 'delima') => {
+  const handleGoogleSignIn = async (mode: 'delima' | 'admin' = 'delima') => {
+    if (!supabase) return;
     setAuthLoading(true);
     setAuthLoadingMode(mode);
     setAuthError(null);
-    const provider = mode === 'delima' ? delimaProvider : googleProvider;
     try {
-      const result = await signInWithPopup(auth, provider);
-      const signedInUser = result.user;
-
-      if (!signedInUser.emailVerified) {
-        setAuthError({
-          title: 'E-mel Akaun Belum Disahkan',
-          message: `Akaun "${signedInUser.email || 'tidak diketahui'}" belum mempunyai pengesahan e-mel daripada Google.`,
-          hint: `Sila log masuk menggunakan akaun rasmi DELIMa (@${DELIMA_DOMAIN}) yang aktif.`,
-          code: 'policy/email-unverified',
-        });
-        await signOut(auth).catch(() => undefined);
-        return;
-      }
-
-      if (!isAllowedPortalEmail(signedInUser.email)) {
-        const rejectedEmail = signedInUser.email || 'tidak diketahui';
-        setAuthError({
-          title: 'Akses Terhad kepada Akaun DELIMa',
-          message: `E-mel "${rejectedEmail}" tidak dibenarkan log masuk secara terus ke portal ini.`,
-          hint: `Sila gunakan e-mel rasmi DELIMa KPM yang berakhir dengan @${DELIMA_DOMAIN} (contoh: g-12345678@${DELIMA_DOMAIN}).`,
-          code: 'policy/delima-only',
-        });
-        await signOut(auth).catch(() => undefined);
+      const queryParams: Record<string, string> = {
+        prompt: 'select_account',
+        ...(mode === 'delima' ? { hd: DELIMA_DOMAIN } : {}),
+      };
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: window.location.origin,
+          queryParams,
+        },
+      });
+      if (error) {
+        setAuthError(formatSupabaseAuthError(error));
+        setAuthLoading(false);
+        setAuthLoadingMode(null);
       }
     } catch (err) {
-      setAuthError(formatFirebaseAuthError(err));
+      setAuthError(formatSupabaseAuthError(err));
+      setAuthLoading(false);
+      setAuthLoadingMode(null);
+    }
+  };
+
+  const handleSendEmailOtp = async (rawEmail: string): Promise<boolean> => {
+    if (!supabase) return false;
+    const cleaned = normalizeEmail(rawEmail);
+    if (!isAllowedPortalEmail(cleaned)) {
+      setAuthError({
+        title: 'Akses Terhad kepada Akaun DELIMa',
+        message: `E-mel "${cleaned}" tidak dibenarkan log masuk secara terus ke portal ini.`,
+        hint: `Sila gunakan e-mel rasmi DELIMa KPM berakhir dengan @${DELIMA_DOMAIN}.`,
+        code: 'policy/delima-only',
+      });
+      return false;
+    }
+
+    setAuthLoading(true);
+    setAuthLoadingMode('otp-send');
+    setAuthError(null);
+    try {
+      const { error } = await supabase.auth.signInWithOtp({
+        email: cleaned,
+        options: {
+          shouldCreateUser: true,
+          emailRedirectTo: window.location.origin,
+        },
+      });
+      if (error) {
+        setAuthError(formatSupabaseAuthError(error));
+        return false;
+      }
+      return true;
+    } catch (err) {
+      setAuthError(formatSupabaseAuthError(err));
+      return false;
+    } finally {
+      setAuthLoading(false);
+      setAuthLoadingMode(null);
+    }
+  };
+
+  const handleVerifyEmailOtp = async (rawEmail: string, token: string): Promise<void> => {
+    if (!supabase) return;
+    const cleaned = normalizeEmail(rawEmail);
+    if (!isAllowedPortalEmail(cleaned)) {
+      setAuthError({
+        title: 'Akses Terhad kepada Akaun DELIMa',
+        message: `E-mel "${cleaned}" tidak dibenarkan log masuk secara terus.`,
+        code: 'policy/delima-only',
+      });
+      return;
+    }
+
+    setAuthLoading(true);
+    setAuthLoadingMode('otp-verify');
+    setAuthError(null);
+    try {
+      const { error } = await supabase.auth.verifyOtp({
+        email: cleaned,
+        token: token.trim(),
+        type: 'email',
+      });
+      if (error) {
+        setAuthError(formatSupabaseAuthError(error));
+      }
+    } catch (err) {
+      setAuthError(formatSupabaseAuthError(err));
     } finally {
       setAuthLoading(false);
       setAuthLoadingMode(null);
@@ -559,7 +565,14 @@ function DashboardApp() {
   };
 
   const handleSignOut = async () => {
-    await signOut(auth);
+    if (!supabase) return;
+    await supabase.auth.signOut();
+    setMuridList([]);
+    setGuruList([]);
+    setProgramList([]);
+    setKewanganList([]);
+    setLogsList([]);
+    setUsersList([]);
   };
 
   const openAddModal = useCallback((mod: DomainCollectionName) => {
@@ -609,6 +622,7 @@ function DashboardApp() {
         showToast('Rekod baharu berjaya disimpan.');
       }
       setFormState((prev) => ({ ...prev, open: false, editingItem: null }));
+      await refreshAllData(true);
     } finally {
       setFormSaving(false);
     }
@@ -626,6 +640,7 @@ function DashboardApp() {
       );
       showToast(`Rekod "${deleteState.label}" telah dipadam.`);
       setDeleteState(null);
+      await refreshAllData(true);
     } finally {
       setDeleteLoading(false);
     }
@@ -636,6 +651,7 @@ function DashboardApp() {
     const imported = await batchImportMurid(rows, currentUser, defaultAcademicYear);
     if (imported > 0) {
       showToast(`${imported} rekod murid berjaya diimport.`);
+      await refreshAllData(true);
     }
   };
 
@@ -661,6 +677,7 @@ function DashboardApp() {
   if (!currentUser) {
     return (
       <LoginScreen
+        supabaseReady={isSupabaseConfigured}
         loading={authLoading}
         loadingMode={authLoadingMode}
         errorDetail={authError}
@@ -668,7 +685,10 @@ function DashboardApp() {
         glassMode={glassMode}
         onToggleDark={() => setDarkMode((d) => !d)}
         onToggleGlass={() => setGlassMode((g) => !g)}
-        onSignIn={handleSignIn}
+        onGoogleSignIn={handleGoogleSignIn}
+        onSendEmailOtp={handleSendEmailOtp}
+        onVerifyEmailOtp={handleVerifyEmailOtp}
+        onClearError={() => setAuthError(null)}
       />
     );
   }
@@ -1097,10 +1117,11 @@ function DashboardApp() {
                   );
                 }
                 if (key === 'kertasKerjaUrl') {
-                  if (!item.kertasKerjaUrl) return <span className="text-slate-400">-</span>;
+                  const safeUrl = sanitizeHttpUrl(item.kertasKerjaUrl);
+                  if (!safeUrl) return <span className="text-slate-400">-</span>;
                   return (
                     <a
-                      href={item.kertasKerjaUrl}
+                      href={safeUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline whitespace-nowrap"
@@ -1169,6 +1190,7 @@ function DashboardApp() {
               kewangan={kewanganList}
               selectedYear={defaultAcademicYear}
               hasSampleData={hasSampleData}
+              onDataMutated={() => refreshAllData(true)}
             />
           )}
             </motion.div>

@@ -1,31 +1,39 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
 import {
   AlertCircle,
   Check,
+  CheckCircle2,
   Copy,
+  Database,
+  ExternalLink,
   KeyRound,
   Layers,
   LogIn,
+  Mail,
   Moon,
   ShieldCheck,
   Sun,
 } from 'lucide-react';
-import type { AuthErrorDetail } from '../lib/firebase';
-import { DELIMA_DOMAIN } from '../types/panitia';
+import type { AuthErrorDetail } from '../lib/supabase';
+import { DELIMA_DOMAIN, isAllowedPortalEmail, normalizeEmail } from '../types/panitia';
 import { PREMIUM_EASE, SpotlightCard } from './MotionPrimitives';
 import { SchoolBadge } from './SchoolBadge';
 import { TechAiBackdrop } from './TechAiBackdrop';
 
 interface LoginScreenProps {
+  supabaseReady: boolean;
   loading: boolean;
-  loadingMode: 'delima' | 'admin' | null;
+  loadingMode: 'delima' | 'admin' | 'otp-send' | 'otp-verify' | null;
   errorDetail: AuthErrorDetail | null;
   darkMode: boolean;
   glassMode: boolean;
   onToggleDark: () => void;
   onToggleGlass: () => void;
-  onSignIn: (mode: 'delima' | 'admin') => void;
+  onGoogleSignIn: (mode: 'delima' | 'admin') => void;
+  onSendEmailOtp: (email: string) => Promise<boolean>;
+  onVerifyEmailOtp: (email: string, code: string) => Promise<void>;
+  onClearError: () => void;
 }
 
 const STUDIO_MODULES = [
@@ -56,6 +64,7 @@ const STUDIO_MODULES = [
 ];
 
 export function LoginScreen({
+  supabaseReady,
   loading,
   loadingMode,
   errorDetail,
@@ -63,18 +72,76 @@ export function LoginScreen({
   glassMode,
   onToggleDark,
   onToggleGlass,
-  onSignIn,
+  onGoogleSignIn,
+  onSendEmailOtp,
+  onVerifyEmailOtp,
+  onClearError,
 }: LoginScreenProps) {
-  const [copiedHost, setCopiedHost] = useState(false);
+  const [authTab, setAuthTab] = useState<'google' | 'otp'>('google');
+  const [emailInput, setEmailInput] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSentTo, setOtpSentTo] = useState<string | null>(null);
+  const [localHintError, setLocalHintError] = useState<string | null>(null);
+  const [copiedUrl, setCopiedUrl] = useState(false);
 
-  const handleCopyHost = async (host: string) => {
+  const isInIframe = (() => {
+    if (typeof window === 'undefined') return false;
     try {
-      await navigator.clipboard.writeText(host);
-      setCopiedHost(true);
-      window.setTimeout(() => setCopiedHost(false), 2000);
+      return window.self !== window.top;
     } catch {
-      // Abaikan jika pelayar menyekat akses papan keratan
+      return true;
     }
+  })();
+
+  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const currentHref = typeof window !== 'undefined' ? window.location.href : '';
+
+  const handleCopyText = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedUrl(true);
+      window.setTimeout(() => setCopiedUrl(false), 2000);
+    } catch {
+      // Abaikan jika pelayar menyekat papan keratan
+    }
+  };
+
+  const handleSendOtpSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setLocalHintError(null);
+    onClearError();
+
+    const cleaned = normalizeEmail(emailInput);
+    if (!cleaned) {
+      setLocalHintError(`Sila masukkan e-mel rasmi DELIMa (@${DELIMA_DOMAIN}) anda.`);
+      return;
+    }
+    if (!isAllowedPortalEmail(cleaned)) {
+      setLocalHintError(
+        `E-mel "${cleaned}" tidak dibenarkan. Hanya e-mel rasmi DELIMa berakhir dengan @${DELIMA_DOMAIN} diterima.`
+      );
+      return;
+    }
+
+    const ok = await onSendEmailOtp(cleaned);
+    if (ok) {
+      setOtpSentTo(cleaned);
+      setOtpCode('');
+    }
+  };
+
+  const handleVerifyOtpSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setLocalHintError(null);
+    onClearError();
+
+    const targetEmail = otpSentTo ?? normalizeEmail(emailInput);
+    const cleanedCode = otpCode.replace(/\s+/g, '').trim();
+    if (cleanedCode.length < 6) {
+      setLocalHintError('Sila masukkan kod pengesahan 6 digit daripada peti masuk DELIMa anda.');
+      return;
+    }
+    await onVerifyEmailOtp(targetEmail, cleanedCode);
   };
 
   return (
@@ -185,97 +252,305 @@ export function LoginScreen({
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-lg bg-blue-50/85 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-800/70 flex items-start gap-2.5">
-                <ShieldCheck
-                  className="w-4 h-4 text-blue-700 dark:text-blue-400 mt-0.5 shrink-0"
-                  aria-hidden="true"
-                />
-                <div className="text-xs leading-relaxed text-slate-700 dark:text-slate-200 space-y-0.5">
-                  <p className="font-semibold text-slate-900 dark:text-slate-100">
-                    Akses Terus Akaun DELIMa Sahaja
-                  </p>
-                  <p>
-                    Hanya e-mel rasmi DELIMa KPM berakhir dengan{' '}
-                    <span className="font-mono font-semibold text-blue-800 dark:text-blue-300">
-                      @{DELIMA_DOMAIN}
-                    </span>{' '}
-                    dibenarkan log masuk secara terus.
-                  </p>
-                </div>
-              </div>
-
-              {errorDetail && (
+              {!supabaseReady ? (
                 <div
-                  role="alert"
-                  className="p-3.5 rounded-lg bg-rose-50/95 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 space-y-1.5"
+                  role="status"
+                  className="p-4 rounded-xl bg-amber-50/90 dark:bg-amber-950/45 border border-amber-200 dark:border-amber-800/80 text-xs text-amber-950 dark:text-amber-100 space-y-2.5"
                 >
-                  <div className="flex items-start gap-2">
-                    <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 mt-0.5 shrink-0" aria-hidden="true" />
-                    <div className="space-y-1 min-w-0 flex-1">
-                      <p className="font-semibold text-rose-900 dark:text-rose-100">
-                        {errorDetail.title}
+                  <div className="flex items-start gap-2.5">
+                    <Database className="w-4 h-4 text-amber-700 dark:text-amber-400 mt-0.5 shrink-0" aria-hidden="true" />
+                    <div className="space-y-1.5 leading-relaxed">
+                      <p className="font-semibold">Sambungan Supabase Menunggu Tetapan</p>
+                      <p>
+                        Tambah pemboleh ubah berikut melalui panel <strong>Secrets</strong> aplikasi anda:
                       </p>
-                      <p className="leading-relaxed break-words">
-                        {errorDetail.message}
+                      <div className="font-mono text-[11px] bg-white/75 dark:bg-slate-900/65 border border-amber-200/80 dark:border-amber-800/70 rounded-lg px-3 py-2 space-y-0.5">
+                        <p>VITE_SUPABASE_URL</p>
+                        <p>VITE_SUPABASE_ANON_KEY</p>
+                      </div>
+                      <p className="text-[11px] text-amber-900/90 dark:text-amber-200/90">
+                        Kemudian jalankan skrip <span className="font-mono">supabase/schema.sql</span> di <strong>SQL Editor</strong> Supabase anda dan aktifkan Google OAuth atau Email OTP.
                       </p>
-                      {errorDetail.hint && (
-                        <p className="text-[11px] text-rose-700/95 dark:text-rose-300/95 leading-relaxed pt-0.5">
-                          {errorDetail.hint}
-                        </p>
-                      )}
-                      {errorDetail.unauthorizedHost && (
+                      {currentOrigin && (
                         <button
                           type="button"
-                          onClick={() => handleCopyHost(errorDetail.unauthorizedHost!)}
-                          className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/90 dark:bg-rose-900/50 border border-rose-300 dark:border-rose-700 text-[11px] font-mono text-rose-900 dark:text-rose-100 hover:bg-white transition-colors"
+                          onClick={() => handleCopyText(currentOrigin)}
+                          className="mt-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/90 dark:bg-slate-900/70 border border-amber-300 dark:border-amber-700 text-[11px] font-mono text-amber-950 dark:text-amber-100 hover:bg-white transition-colors"
                         >
-                          {copiedHost ? (
+                          {copiedUrl ? (
                             <>
                               <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                              Domain disalin
+                              Redirect URL disalin
                             </>
                           ) : (
                             <>
                               <Copy className="w-3 h-3" aria-hidden="true" />
-                              Salin {errorDetail.unauthorizedHost}
+                              Salin Redirect URL
                             </>
                           )}
                         </button>
                       )}
-                      {errorDetail.code && (
-                        <p className="text-[10px] font-mono text-rose-600/80 dark:text-rose-400/80 pt-0.5">
-                          Kod ralat: {errorDetail.code}
-                        </p>
-                      )}
                     </div>
                   </div>
                 </div>
+              ) : (
+                <>
+                  <div className="p-3.5 rounded-lg bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-800/70 flex items-start gap-2.5">
+                    <ShieldCheck
+                      className="w-4 h-4 text-blue-700 dark:text-blue-400 mt-0.5 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <div className="text-xs leading-relaxed text-slate-700 dark:text-slate-200 space-y-0.5">
+                      <p className="font-semibold text-slate-900 dark:text-slate-100">
+                        Akses Terus Akaun DELIMa Sahaja
+                      </p>
+                      <p>
+                        Hanya e-mel rasmi DELIMa KPM berakhir dengan{' '}
+                        <span className="font-mono font-semibold text-blue-800 dark:text-blue-300">
+                          @{DELIMA_DOMAIN}
+                        </span>{' '}
+                        dibenarkan log masuk secara terus.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Interactive Method Switcher: Google DELIMa vs Kod E-mel OTP */}
+                  <div
+                    role="tablist"
+                    aria-label="Kaedah log masuk DELIMa"
+                    className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100/85 dark:bg-slate-900/65 border border-slate-200/80 dark:border-slate-700/70"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={authTab === 'google'}
+                      onClick={() => {
+                        setAuthTab('google');
+                        setLocalHintError(null);
+                        onClearError();
+                      }}
+                      className={`px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                        authTab === 'google'
+                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      Google DELIMa
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={authTab === 'otp'}
+                      onClick={() => {
+                        setAuthTab('otp');
+                        setLocalHintError(null);
+                        onClearError();
+                      }}
+                      className={`px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                        authTab === 'otp'
+                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      Kod E-mel (OTP)
+                    </button>
+                  </div>
+
+                  {(errorDetail || localHintError) && (
+                    <div
+                      role="alert"
+                      className="p-3.5 rounded-lg bg-rose-50/95 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs text-rose-800 dark:text-rose-200 space-y-1.5"
+                    >
+                      <div className="flex items-start gap-2">
+                        <AlertCircle
+                          className="w-4 h-4 text-rose-600 dark:text-rose-400 mt-0.5 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <div className="space-y-1 min-w-0 flex-1">
+                          <p className="font-semibold text-rose-900 dark:text-rose-100">
+                            {localHintError ? 'E-mel Tidak Dibenarkan' : errorDetail?.title}
+                          </p>
+                          <p className="leading-relaxed break-words">
+                            {localHintError ?? errorDetail?.message}
+                          </p>
+                          {!localHintError && errorDetail?.hint && (
+                            <p className="text-[11px] text-rose-700/95 dark:text-rose-300/95 leading-relaxed pt-0.5">
+                              {errorDetail.hint}
+                            </p>
+                          )}
+                          {!localHintError && errorDetail?.redirectOrigin && (
+                            <button
+                              type="button"
+                              onClick={() => handleCopyText(errorDetail.redirectOrigin!)}
+                              className="mt-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/90 dark:bg-rose-900/50 border border-rose-300 dark:border-rose-700 text-[11px] font-mono text-rose-900 dark:text-rose-100 hover:bg-white transition-colors"
+                            >
+                              {copiedUrl ? (
+                                <>
+                                  <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                                  URL disalin
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3 h-3" aria-hidden="true" />
+                                  Salin Redirect URL
+                                </>
+                              )}
+                            </button>
+                          )}
+                          {!localHintError && errorDetail?.code && (
+                            <p className="text-[10px] font-mono text-rose-600/80 dark:text-rose-400/80 pt-0.5">
+                              Kod ralat: {errorDetail.code}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {authTab === 'google' ? (
+                    <div className="space-y-3">
+                      <motion.button
+                        type="button"
+                        whileHover={{ y: -1 }}
+                        whileTap={{ scale: 0.99 }}
+                        onClick={() => onGoogleSignIn('delima')}
+                        disabled={loading}
+                        className="w-full min-h-[48px] inline-flex items-center justify-center gap-3 px-5 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg shadow-sm shadow-blue-700/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+                      >
+                        <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>
+                          {loading && loadingMode === 'delima'
+                            ? 'Mengalihkan ke Google DELIMa...'
+                            : 'Log Masuk Google (DELIMa)'}
+                        </span>
+                      </motion.button>
+
+                      <p className="text-[11px] text-center text-slate-500 dark:text-slate-400">
+                        Contoh ID DELIMa:{' '}
+                        <span className="font-mono text-slate-700 dark:text-slate-300">
+                          g-12345678@{DELIMA_DOMAIN}
+                        </span>
+                      </p>
+
+                      {isInIframe && currentHref && (
+                        <div className="text-[11px] text-slate-600 dark:text-slate-300 text-center space-y-1 pt-1">
+                          <p>
+                            Jika Google menyekat log masuk di dalam pratonton, gunakan tab{' '}
+                            <button
+                              type="button"
+                              onClick={() => setAuthTab('otp')}
+                              className="font-semibold text-blue-700 dark:text-blue-400 underline underline-offset-2"
+                            >
+                              Kod E-mel (OTP)
+                            </button>{' '}
+                            atau{' '}
+                            <a
+                              href={currentHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-0.5 font-semibold text-blue-700 dark:text-blue-400 underline underline-offset-2"
+                            >
+                              buka tab baharu
+                              <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                            </a>
+                            .
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  ) : otpSentTo ? (
+                    <form onSubmit={handleVerifyOtpSubmit} className="space-y-3">
+                      <div className="p-3 rounded-lg bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-900 dark:text-emerald-200 flex items-start gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" aria-hidden="true" />
+                        <p className="leading-relaxed">
+                          Kod pengesahan & pautan log masuk telah dihantar ke{' '}
+                          <span className="font-mono font-semibold">{otpSentTo}</span>.
+                        </p>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="delima-otp-input"
+                          className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                        >
+                          Kod Pengesahan (6 digit)
+                        </label>
+                        <input
+                          id="delima-otp-input"
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          maxLength={8}
+                          value={otpCode}
+                          onChange={(e) => setOtpCode(e.target.value)}
+                          placeholder="Contoh: 123456"
+                          className="glass-control w-full min-h-[44px] px-3.5 py-2.5 text-sm font-mono tracking-widest text-center rounded-lg bg-white/90 dark:bg-slate-900/80 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                        />
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg shadow-sm shadow-blue-700/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                      >
+                        {loading && loadingMode === 'otp-verify'
+                          ? 'Mengesahkan kod...'
+                          : 'Sahkan & Masuk Dashboard'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOtpSentTo(null);
+                          setOtpCode('');
+                          setLocalHintError(null);
+                          onClearError();
+                        }}
+                        className="w-full text-xs text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 py-1"
+                      >
+                        Tukar e-mel atau hantar semula kod
+                      </button>
+                    </form>
+                  ) : (
+                    <form onSubmit={handleSendOtpSubmit} className="space-y-3">
+                      <div>
+                        <label
+                          htmlFor="delima-email-input"
+                          className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                        >
+                          E-mel Rasmi DELIMa
+                        </label>
+                        <input
+                          id="delima-email-input"
+                          type="email"
+                          autoComplete="email"
+                          required
+                          value={emailInput}
+                          onChange={(e) => setEmailInput(e.target.value)}
+                          placeholder={`g-12345678@${DELIMA_DOMAIN}`}
+                          className="glass-control w-full min-h-[44px] px-3.5 py-2.5 text-sm rounded-lg bg-white/90 dark:bg-slate-900/80 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                        />
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg shadow-sm shadow-blue-700/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                      >
+                        <Mail className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>
+                          {loading && loadingMode === 'otp-send'
+                            ? 'Menghantar kod...'
+                            : 'Hantar Kod ke E-mel DELIMa'}
+                        </span>
+                      </button>
+                      <p className="text-[11px] text-center text-slate-500 dark:text-slate-400">
+                        Sesuai jika pop-up Google disekat pada pelayar atau telefon.
+                      </p>
+                    </form>
+                  )}
+                </>
               )}
-
-              <div className="space-y-2.5">
-                <motion.button
-                  type="button"
-                  whileHover={{ y: -1 }}
-                  whileTap={{ scale: 0.99 }}
-                  onClick={() => onSignIn('delima')}
-                  disabled={loading}
-                  className="w-full min-h-[48px] inline-flex items-center justify-center gap-3 px-5 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg shadow-sm shadow-blue-700/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
-                >
-                  <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>
-                    {loading && loadingMode === 'delima'
-                      ? 'Menyambung ke DELIMa...'
-                      : 'Log Masuk dengan Akaun DELIMa'}
-                  </span>
-                </motion.button>
-
-                <p className="text-[11px] text-center text-slate-500 dark:text-slate-400">
-                  Contoh ID DELIMa:{' '}
-                  <span className="font-mono text-slate-700 dark:text-slate-300">
-                    g-12345678@{DELIMA_DOMAIN}
-                  </span>
-                </p>
-              </div>
 
               <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 space-y-2.5">
                 <div className="space-y-0.5">
@@ -283,19 +558,21 @@ export function LoginScreen({
                   <p>Admin (Ketua Panitia) · Guru PSV (Editor) · Lihat Sahaja (Pentadbir)</p>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => onSignIn('admin')}
-                  disabled={loading}
-                  className="glass-control w-full py-2 px-3 inline-flex items-center justify-center gap-2 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white bg-slate-100/80 dark:bg-slate-800/60 hover:bg-slate-200/80 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-700/70 rounded-lg transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-                >
-                  <KeyRound className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>
-                    {loading && loadingMode === 'admin'
-                      ? 'Mengesahkan Admin Utama...'
-                      : 'Akses Admin Utama (Pemilik Aplikasi Sahaja)'}
-                  </span>
-                </button>
+                {supabaseReady && (
+                  <button
+                    type="button"
+                    onClick={() => onGoogleSignIn('admin')}
+                    disabled={loading}
+                    className="glass-control w-full py-2 px-3 inline-flex items-center justify-center gap-2 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white bg-slate-100/80 dark:bg-slate-800/60 hover:bg-slate-200/80 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-700/70 rounded-lg transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  >
+                    <KeyRound className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      {loading && loadingMode === 'admin'
+                        ? 'Mengalihkan Admin Utama...'
+                        : 'Akses Admin Utama (Pemilik Aplikasi Sahaja)'}
+                    </span>
+                  </button>
+                )}
               </div>
             </div>
           </SpotlightCard>
@@ -304,7 +581,7 @@ export function LoginScreen({
 
       <footer className="relative z-10 w-full max-w-6xl mx-auto px-6 py-5 text-xs text-slate-600 dark:text-slate-300 border-t border-slate-200/70 dark:border-slate-700/60 flex flex-col sm:flex-row items-center justify-between gap-2">
         <span>Pengurusan Unit Seni Visual · PTE SMK Salaping, Kota Marudu</span>
-        <span>Hanya akaun DELIMa (@{DELIMA_DOMAIN}) disahkan Cloud Firestore</span>
+        <span>Hanya akaun DELIMa (@{DELIMA_DOMAIN}) dilindungi RLS Supabase</span>
       </footer>
     </div>
   );

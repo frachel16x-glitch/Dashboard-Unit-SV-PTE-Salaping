@@ -1339,8 +1339,8 @@ export function RingkasanView({
                     </div>
                   </div>
                   <span className="text-[11px] text-slate-400 dark:text-slate-500 font-mono-tabular tabular-nums whitespace-nowrap shrink-0">
-                    {log.createdAt?.toDate
-                      ? log.createdAt.toDate().toLocaleDateString('ms-MY')
+                    {log.createdAt
+                      ? new Date(log.createdAt).toLocaleDateString('ms-MY')
                       : 'Baru sahaja'}
                   </span>
                 </li>
