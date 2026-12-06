@@ -15,7 +15,7 @@ import {
   ShieldCheck,
   Sun,
 } from 'lucide-react';
-import type { AuthErrorDetail } from '../lib/supabase';
+import { supabaseConfigIssue, type AuthErrorDetail } from '../lib/supabase';
 import { DELIMA_DOMAIN, isAllowedPortalEmail, normalizeEmail } from '../types/panitia';
 import { PREMIUM_EASE, SpotlightCard } from './MotionPrimitives';
 import { SchoolBadge } from './SchoolBadge';
@@ -252,7 +252,32 @@ export function LoginScreen({
                 </div>
               </div>
 
-              {!supabaseReady ? (
+              {!supabaseReady && supabaseConfigIssue === 'secret_key' ? (
+                <div
+                  role="alert"
+                  className="p-4 rounded-xl bg-rose-50/95 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800/80 text-xs text-rose-950 dark:text-rose-100 space-y-2.5"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 mt-0.5 shrink-0" aria-hidden="true" />
+                    <div className="space-y-1.5 leading-relaxed">
+                      <p className="font-semibold">Salah Jenis Kunci Supabase Dikesan</p>
+                      <p>
+                        Nilai dalam <span className="font-mono font-semibold">VITE_SUPABASE_ANON_KEY</span> ialah{' '}
+                        <strong>Secret Key</strong> (<span className="font-mono">sb_secret_…</span> /{' '}
+                        <span className="font-mono">service_role</span>) yang disekat untuk pelayar demi keselamatan.
+                      </p>
+                      <p>
+                        Buka <strong>Supabase Dashboard → Project Settings → API Keys</strong>, salin{' '}
+                        <strong>Publishable Key</strong> (<span className="font-mono">sb_publishable_…</span>) atau{' '}
+                        <strong>anon public key</strong>, dan gantikan nilai tersebut di panel <strong>Secrets</strong>.
+                      </p>
+                      <p className="text-[11px] text-rose-800 dark:text-rose-200/90">
+                        Tip keselamatan: Padam atau jana semula (<em>rotate</em>) Secret Key lama itu di Supabase selepas ditukar, kemudian muat semula halaman ini.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ) : !supabaseReady ? (
                 <div
                   role="status"
                   className="p-4 rounded-xl bg-amber-50/90 dark:bg-amber-950/45 border border-amber-200 dark:border-amber-800/80 text-xs text-amber-950 dark:text-amber-100 space-y-2.5"

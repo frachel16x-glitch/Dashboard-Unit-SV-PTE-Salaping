@@ -19,10 +19,34 @@ function isValidSupabaseUrl(url: string): boolean {
   }
 }
 
-export const isSupabaseConfigured: boolean =
-  isValidSupabaseUrl(rawUrl) &&
-  rawAnonKey.length > 20 &&
-  !rawAnonKey.includes('YOUR_SUPABASE_ANON_KEY');
+function isForbiddenSecretKey(key: string): boolean {
+  if (!key) return false;
+  if (key.startsWith('sb_secret_')) return true;
+  const parts = key.split('.');
+  if (parts.length === 3 && parts[0].startsWith('eyJ')) {
+    try {
+      const normalized = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      const padded = normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), '=');
+      const payload = JSON.parse(atob(padded)) as { role?: unknown };
+      return payload?.role === 'service_role';
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export type SupabaseConfigIssue = 'missing' | 'secret_key' | null;
+
+export const supabaseConfigIssue: SupabaseConfigIssue = isForbiddenSecretKey(rawAnonKey)
+  ? 'secret_key'
+  : isValidSupabaseUrl(rawUrl) &&
+      rawAnonKey.length > 20 &&
+      !rawAnonKey.includes('YOUR_SUPABASE_ANON_KEY')
+    ? null
+    : 'missing';
+
+export const isSupabaseConfigured: boolean = supabaseConfigIssue === null;
 
 export const supabase: SupabaseClient | null = isSupabaseConfigured
   ? createClient(rawUrl, rawAnonKey, {
