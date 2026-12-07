@@ -4,6 +4,11 @@ export type ModuleId =
   | 'ringkasan'
   | 'murid'
   | 'analisis'
+  | 'takwim'
+  | 'rpt'
+  | 'sukatan'
+  | 'carta'
+  | 'strategik'
   | 'guru'
   | 'program'
   | 'kewangan'
@@ -332,3 +337,145 @@ export interface AktivitiLogRecord {
 }
 
 export type DomainCollectionName = 'murid' | 'guru' | 'program' | 'kewangan';
+
+// ============================================================================
+// Modul Pengurusan Akademik & Strategik (Takwim, RPT, Sukatan, Carta, PSO)
+// ============================================================================
+
+export type UnitRecordKind =
+  | 'takwim'
+  | 'rpt'
+  | 'sukatan'
+  | 'sukatan_dokumen'
+  | 'carta'
+  | 'strategik'
+  | 'swot';
+
+export type KertasSTPM = '970/1' | '970/2' | '970/3';
+
+export type TakwimKategori =
+  | 'Peperiksaan MPM'
+  | 'Pentaksiran PBS'
+  | 'Mesyuarat Unit'
+  | 'Bengkel & Program'
+  | 'Cuti & Semakan';
+
+export type TakwimStatus = 'Dirancang' | 'Sedang berjalan' | 'Selesai' | 'Ditunda';
+
+export interface TakwimRecord extends BaseAuditFields {
+  tajuk: string;
+  kategori: TakwimKategori;
+  penggal: PenggalRekod;
+  tarikhMula: string;
+  tarikhTamat: string;
+  masa: string;
+  lokasi: string;
+  tindakan: string;
+  status: TakwimStatus;
+  catatan: string;
+}
+
+export type RptStatus = 'Belum Mula' | 'Sedang Diajar' | 'Selesai' | 'Ditangguh';
+
+export interface RptRecord extends BaseAuditFields {
+  minggu: number;
+  tarikhMula: string;
+  tarikhTamat: string;
+  penggal: PenggalSTPM;
+  kertas: KertasSTPM;
+  tajuk: string;
+  subtopik: string;
+  hasilPembelajaran: string;
+  aktivitiBbm: string;
+  status: RptStatus;
+  pautanBahan: string;
+  catatan: string;
+}
+
+export interface SukatanSubtopik {
+  id: string;
+  kod: string;
+  tajuk: string;
+  hasilPembelajaran: string;
+  selesai: boolean;
+}
+
+export interface SukatanTopicRecord extends BaseAuditFields {
+  kod: string;
+  kertas: KertasSTPM;
+  penggal: PenggalSTPM;
+  tajuk: string;
+  jamCadangan: number;
+  ringkasan: string;
+  subtopik: SukatanSubtopik[];
+  turutan: number;
+  catatan: string;
+}
+
+export interface SukatanDokumenRecord extends BaseAuditFields {
+  tajuk: string;
+  kertas: KertasSTPM | 'Semua';
+  jenis: 'Sukatan MPM' | 'Panduan PBS' | 'Soalan Contoh' | 'Rujukan Lain';
+  pautanUrl: string;
+  catatan: string;
+}
+
+export type CartaPeringkat = 1 | 2 | 3 | 4 | 5;
+
+export interface CartaNodeRecord extends BaseAuditFields {
+  nama: string;
+  jawatan: string;
+  gredJawatan: string;
+  unitPortfolio: string;
+  peringkat: CartaPeringkat;
+  turutan: number;
+  emel: string;
+  noTelefon: string;
+  bidangTugas: string;
+  fotoUrl: string;
+}
+
+export type StrategikTeras =
+  | 'Kurikulum & Peperiksaan'
+  | 'PBS 970/3 & Studio'
+  | 'Kemenjadian & Pameran'
+  | 'Kompetensi Guru';
+
+export type StrategikStatus = 'Belum Mula' | 'Di Landasan' | 'Perlu Perhatian' | 'Capai';
+
+export interface StrategikRecord extends BaseAuditFields {
+  kod: string;
+  tempohPelan: string;
+  teras: StrategikTeras;
+  isuStrategik: string;
+  matlamat: string;
+  objektif: string;
+  kpi: string;
+  tov: string;
+  etr1: string;
+  etr2: string;
+  etr3: string;
+  semasa: string;
+  peratusCapai: number;
+  status: StrategikStatus;
+  programTaktikal: string;
+  kumpulanSasaran: string;
+  tempohLaksana: string;
+  kosSumber: string;
+  pelanKontingensi: string;
+  penyelaras: string;
+  turutan: number;
+}
+
+export type SwotKuadran = 'S' | 'W' | 'O' | 'T';
+
+export interface SwotRecord extends BaseAuditFields {
+  kuadran: SwotKuadran;
+  kod: string;
+  pernyataan: string;
+  impak: 'Tinggi' | 'Sederhana';
+  turutan: number;
+}
+
+export type UnitStorageMode = 'supabase' | 'local';
+

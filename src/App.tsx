@@ -5,7 +5,10 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   BarChart3,
+  BookMarked,
+  BookOpen,
   CalendarClock,
+  CalendarDays,
   CheckCircle2,
   Clock,
   ExternalLink,
@@ -14,17 +17,20 @@ import {
   LayoutDashboard,
   LogOut,
   Moon,
+  Network,
   PauseCircle,
   RotateCcw,
   Search,
   Settings2,
   ShieldCheck,
   Sun,
+  Target,
   Upload,
   Users,
   Wallet,
 } from 'lucide-react';
 import { AnalisisMarkahView } from './components/AnalisisMarkahView';
+import { CartaOrganisasiView } from './components/CartaOrganisasiView';
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
 import { CsvImportModal } from './components/CsvImportModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -34,9 +40,13 @@ import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { KewanganSummaryAndChart } from './components/KewanganSummaryAndChart';
 import { LoginScreen, type AuthLoadingMode } from './components/LoginScreen';
 import { PREMIUM_EASE } from './components/MotionPrimitives';
+import { PelanStrategikView } from './components/PelanStrategikView';
 import { PengurusanView } from './components/PengurusanView';
 import { RingkasanView } from './components/RingkasanView';
+import { RptView } from './components/RptView';
 import { SchoolBadge } from './components/SchoolBadge';
+import { SukatanPelajaranView } from './components/SukatanPelajaranView';
+import { TakwimView } from './components/TakwimView';
 import { TechAiBackdrop } from './components/TechAiBackdrop';
 import {
   ACADEMIC_YEARS,
@@ -70,6 +80,15 @@ import {
   updateRecord,
 } from './services/panitiaService';
 import {
+  batchCreateUnitRecords,
+  createUnitRecord,
+  deleteUnitRecord,
+  fetchUnitManagementBundle,
+  syncLocalUnitRecordsToSupabase,
+  updateUnitRecord,
+  type UnitManagementBundle,
+} from './services/pengurusanUnitService';
+import {
   isBootstrapAdminEmail,
   isCemerlangStpm,
   isLulusPenuhStpm,
@@ -87,19 +106,47 @@ import {
   type PenggalSTPM,
   type PortalUser,
   type ProgramRecord,
+  type UnitRecordKind,
   type UserProfile,
   type UserRole,
 } from './types/panitia';
 
-const NAV_ITEMS: { id: ModuleId; label: string; icon: typeof LayoutDashboard }[] = [
-  { id: 'ringkasan', label: 'Ringkasan', icon: LayoutDashboard },
-  { id: 'murid', label: 'Pelajar', icon: GraduationCap },
-  { id: 'analisis', label: 'Analisis Markah', icon: BarChart3 },
-  { id: 'guru', label: 'Guru', icon: Users },
-  { id: 'program', label: 'Program', icon: CalendarClock },
-  { id: 'kewangan', label: 'Kewangan', icon: Wallet },
-  { id: 'pengguna', label: 'Tetapan & Data', icon: Settings2 },
+type NavGroup = 'Utama' | 'Kurikulum & Perancangan' | 'Organisasi & Operasi' | 'Sistem';
+
+const NAV_GROUPS: NavGroup[] = [
+  'Utama',
+  'Kurikulum & Perancangan',
+  'Organisasi & Operasi',
+  'Sistem',
 ];
+
+const NAV_ITEMS: { id: ModuleId; label: string; icon: typeof LayoutDashboard; group: NavGroup }[] = [
+  { id: 'ringkasan', label: 'Ringkasan', icon: LayoutDashboard, group: 'Utama' },
+  { id: 'murid', label: 'Pelajar', icon: GraduationCap, group: 'Utama' },
+  { id: 'analisis', label: 'Analisis Markah', icon: BarChart3, group: 'Utama' },
+  { id: 'takwim', label: 'Takwim', icon: CalendarDays, group: 'Kurikulum & Perancangan' },
+  { id: 'rpt', label: 'RPT', icon: BookMarked, group: 'Kurikulum & Perancangan' },
+  { id: 'sukatan', label: 'Sukatan Pelajaran', icon: BookOpen, group: 'Kurikulum & Perancangan' },
+  { id: 'strategik', label: 'Pelan Strategik', icon: Target, group: 'Kurikulum & Perancangan' },
+  { id: 'carta', label: 'Carta Organisasi', icon: Network, group: 'Organisasi & Operasi' },
+  { id: 'guru', label: 'Guru', icon: Users, group: 'Organisasi & Operasi' },
+  { id: 'program', label: 'Program', icon: CalendarClock, group: 'Organisasi & Operasi' },
+  { id: 'kewangan', label: 'Kewangan', icon: Wallet, group: 'Organisasi & Operasi' },
+  { id: 'pengguna', label: 'Tetapan & Data', icon: Settings2, group: 'Sistem' },
+];
+
+const EMPTY_UNIT_BUNDLE: UnitManagementBundle = {
+  storageMode: 'supabase',
+  hasPendingLocalRows: false,
+  localRowCount: 0,
+  takwim: [],
+  rpt: [],
+  sukatan: [],
+  sukatanDokumen: [],
+  carta: [],
+  strategik: [],
+  swot: [],
+};
 
 const ROLE_DISPLAY: Record<UserRole, string> = {
   admin: 'Admin (Ketua Unit)',
@@ -146,6 +193,7 @@ function DashboardApp() {
   const [kewanganList, setKewanganList] = useState<KewanganRecord[]>([]);
   const [logsList, setLogsList] = useState<AktivitiLogRecord[]>([]);
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
+  const [unitBundle, setUnitBundle] = useState<UnitManagementBundle>(EMPTY_UNIT_BUNDLE);
   const [dataLoading, setDataLoading] = useState(true);
 
   // Modals State
@@ -347,18 +395,20 @@ function DashboardApp() {
       if (!supabase || !currentUser || !userProfile) return;
       if (!silent) setDataLoading(true);
       try {
-        const [murid, guru, program, kewangan, logs] = await Promise.all([
+        const [murid, guru, program, kewangan, logs, unitData] = await Promise.all([
           fetchMuridList(),
           fetchGuruList(),
           fetchProgramList(),
           fetchKewanganList(),
           fetchAktivitiLogList(),
+          fetchUnitManagementBundle().catch(() => EMPTY_UNIT_BUNDLE),
         ]);
         setMuridList(murid);
         setGuruList(guru);
         setProgramList(program);
         setKewanganList(kewangan);
         setLogsList(logs);
+        setUnitBundle(unitData);
 
         if (effectiveRole === 'admin') {
           const profiles = await fetchAllProfiles();
@@ -374,6 +424,15 @@ function DashboardApp() {
     },
     [currentUser, userProfile, effectiveRole]
   );
+
+  const refreshUnitBundle = useCallback(async () => {
+    try {
+      const bundle = await fetchUnitManagementBundle();
+      setUnitBundle(bundle);
+    } catch {
+      // Abaikan ralat sementara
+    }
+  }, []);
 
   // Muat data awal + langganan Supabase Realtime (hanya selepas auth & profil disahkan)
   useEffect(() => {
@@ -423,6 +482,13 @@ function DashboardApp() {
       )
       .on(
         'postgres_changes',
+        { event: '*', schema: 'public', table: 'rekod_pengurusan' },
+        () => {
+          void refreshUnitBundle();
+        }
+      )
+      .on(
+        'postgres_changes',
         { event: '*', schema: 'public', table: 'profiles' },
         () => {
           void ensureUserProfile(currentUser).then(setUserProfile).catch(() => undefined);
@@ -436,7 +502,7 @@ function DashboardApp() {
     return () => {
       void client.removeChannel(channel);
     };
-  }, [authReady, currentUser, userProfile, effectiveRole, refreshAllData]);
+  }, [authReady, currentUser, userProfile, effectiveRole, refreshAllData, refreshUnitBundle]);
 
   // Year & Penggal STPM filtered lists
   const filteredMurid = useMemo(
@@ -519,6 +585,74 @@ function DashboardApp() {
     [muridList, guruList, programList, kewanganList]
   );
 
+  const filteredTakwim = useMemo(
+    () =>
+      unitBundle.takwim.filter((t) => {
+        if (selectedYear !== 'all' && t.tahunAkademik !== selectedYear) return false;
+        if (
+          selectedPenggal !== 'all' &&
+          t.penggal !== 'Sepanjang Tahun' &&
+          t.penggal !== `Penggal ${selectedPenggal}`
+        ) {
+          return false;
+        }
+        return true;
+      }),
+    [unitBundle.takwim, selectedYear, selectedPenggal]
+  );
+
+  const filteredRpt = useMemo(
+    () =>
+      unitBundle.rpt.filter((r) => {
+        if (selectedYear !== 'all' && r.tahunAkademik !== selectedYear) return false;
+        if (selectedPenggal !== 'all' && r.penggal !== selectedPenggal) return false;
+        return true;
+      }),
+    [unitBundle.rpt, selectedYear, selectedPenggal]
+  );
+
+  const filteredSukatan = useMemo(
+    () =>
+      unitBundle.sukatan.filter((s) => {
+        if (selectedYear !== 'all' && s.tahunAkademik !== selectedYear) return false;
+        if (selectedPenggal !== 'all' && s.penggal !== selectedPenggal) return false;
+        return true;
+      }),
+    [unitBundle.sukatan, selectedYear, selectedPenggal]
+  );
+
+  const filteredSukatanDokumen = useMemo(
+    () =>
+      selectedYear === 'all'
+        ? unitBundle.sukatanDokumen
+        : unitBundle.sukatanDokumen.filter((d) => d.tahunAkademik === selectedYear),
+    [unitBundle.sukatanDokumen, selectedYear]
+  );
+
+  const filteredCarta = useMemo(
+    () =>
+      selectedYear === 'all'
+        ? unitBundle.carta
+        : unitBundle.carta.filter((c) => c.tahunAkademik === selectedYear),
+    [unitBundle.carta, selectedYear]
+  );
+
+  const filteredStrategik = useMemo(
+    () =>
+      selectedYear === 'all'
+        ? unitBundle.strategik
+        : unitBundle.strategik.filter((s) => s.tahunAkademik === selectedYear),
+    [unitBundle.strategik, selectedYear]
+  );
+
+  const filteredSwot = useMemo(
+    () =>
+      selectedYear === 'all'
+        ? unitBundle.swot
+        : unitBundle.swot.filter((s) => s.tahunAkademik === selectedYear),
+    [unitBundle.swot, selectedYear]
+  );
+
   const defaultAcademicYear =
     selectedYear === 'all' ? CURRENT_ACADEMIC_YEAR : selectedYear;
   const defaultPenggal: PenggalSTPM = selectedPenggal === 'all' ? 1 : selectedPenggal;
@@ -528,6 +662,91 @@ function DashboardApp() {
     selectedPenggal === 'all' ? 'Semua Penggal' : `Penggal ${selectedPenggal}`;
   const printScopeLabel =
     selectedPenggal === 'all' ? academicYearLabel : `${academicYearLabel} · ${penggalLabel}`;
+
+  const handleCreateUnit = useCallback(
+    async (jenis: UnitRecordKind, data: Record<string, unknown>, successMsg: string) => {
+      if (!currentUser) return;
+      try {
+        await createUnitRecord(jenis, data, currentUser, defaultAcademicYear, unitBundle.storageMode);
+        await refreshUnitBundle();
+        showToast(successMsg);
+      } catch (err) {
+        setAsyncError(err instanceof Error ? err : new Error(String(err)));
+      }
+    },
+    [currentUser, defaultAcademicYear, unitBundle.storageMode, refreshUnitBundle, showToast]
+  );
+
+  const handleUpdateUnit = useCallback(
+    async (
+      jenis: UnitRecordKind,
+      id: string,
+      data: Record<string, unknown>,
+      successMsg: string
+    ) => {
+      if (!currentUser) return;
+      try {
+        await updateUnitRecord(
+          jenis,
+          id,
+          data,
+          currentUser,
+          defaultAcademicYear,
+          unitBundle.storageMode
+        );
+        await refreshUnitBundle();
+        showToast(successMsg);
+      } catch (err) {
+        setAsyncError(err instanceof Error ? err : new Error(String(err)));
+      }
+    },
+    [currentUser, defaultAcademicYear, unitBundle.storageMode, refreshUnitBundle, showToast]
+  );
+
+  const handleDeleteUnit = useCallback(
+    async (jenis: UnitRecordKind, id: string, label: string, successMsg: string) => {
+      if (!currentUser) return;
+      try {
+        await deleteUnitRecord(jenis, id, label, currentUser, unitBundle.storageMode);
+        await refreshUnitBundle();
+        showToast(successMsg);
+      } catch (err) {
+        setAsyncError(err instanceof Error ? err : new Error(String(err)));
+      }
+    },
+    [currentUser, unitBundle.storageMode, refreshUnitBundle, showToast]
+  );
+
+  const handleBatchUnit = useCallback(
+    async (jenis: UnitRecordKind, rows: Record<string, unknown>[], label: string) => {
+      if (!currentUser) return;
+      try {
+        const { count } = await batchCreateUnitRecords(
+          jenis,
+          rows,
+          currentUser,
+          defaultAcademicYear,
+          unitBundle.storageMode
+        );
+        await refreshUnitBundle();
+        showToast(`${count} rekod ${label} berjaya dimuatkan.`);
+      } catch (err) {
+        setAsyncError(err instanceof Error ? err : new Error(String(err)));
+      }
+    },
+    [currentUser, defaultAcademicYear, unitBundle.storageMode, refreshUnitBundle, showToast]
+  );
+
+  const handleSyncLocalUnit = useCallback(async () => {
+    if (!currentUser) return;
+    try {
+      const count = await syncLocalUnitRecordsToSupabase(currentUser);
+      await refreshUnitBundle();
+      showToast(`${count} rekod tempatan berjaya disegerak ke Supabase.`);
+    } catch (err) {
+      setAsyncError(err instanceof Error ? err : new Error(String(err)));
+    }
+  }, [currentUser, refreshUnitBundle, showToast]);
 
   const handlePasswordSignIn = async (rawEmail: string, password: string): Promise<boolean> => {
     if (!supabase) return false;
@@ -871,32 +1090,42 @@ function DashboardApp() {
           </div>
         </div>
 
-        <nav aria-label="Navigasi utama" className="flex-1 p-3 space-y-1 overflow-y-auto">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeModule === item.id;
+        <nav aria-label="Navigasi utama" className="flex-1 px-3 py-2 space-y-3 overflow-y-auto">
+          {NAV_GROUPS.map((group) => {
+            const groupItems = NAV_ITEMS.filter((i) => i.group === group);
             return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveModule(item.id)}
-                aria-current={active ? 'page' : undefined}
-                className={`relative w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 whitespace-nowrap ${
-                  active
-                    ? 'text-blue-700 dark:text-blue-300'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-slate-800/50'
-                }`}
-              >
-                {active && (
-                  <motion.span
-                    layoutId="sidebar-active-pill"
-                    transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                    className="absolute inset-0 rounded-lg bg-blue-50/95 dark:bg-blue-950/60 border border-blue-200/70 dark:border-blue-800/60"
-                  />
-                )}
-                <Icon className="relative z-10 w-4 h-4 shrink-0" aria-hidden="true" />
-                <span className="relative z-10">{item.label}</span>
-              </button>
+              <div key={group} className="space-y-0.5">
+                <p className="px-3.5 pt-1.5 pb-1 text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                  {group}
+                </p>
+                {groupItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeModule === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setActiveModule(item.id)}
+                      aria-current={active ? 'page' : undefined}
+                      className={`relative w-full flex items-center gap-3 px-3.5 py-2 text-sm font-medium rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 whitespace-nowrap ${
+                        active
+                          ? 'text-blue-700 dark:text-blue-300'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-slate-800/50'
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="sidebar-active-pill"
+                          transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                          className="absolute inset-0 rounded-lg bg-blue-50/95 dark:bg-blue-950/60 border border-blue-200/70 dark:border-blue-800/60"
+                        />
+                      )}
+                      <Icon className="relative z-10 w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span className="relative z-10 truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             );
           })}
         </nav>
@@ -1329,6 +1558,154 @@ function DashboardApp() {
                 openEditModal('murid', item as unknown as Record<string, unknown>)
               }
               onAddMurid={() => openAddModal('murid')}
+            />
+          )}
+
+          {activeModule === 'takwim' && (
+            <TakwimView
+              items={filteredTakwim}
+              programs={filteredProgram}
+              loading={dataLoading}
+              userRole={effectiveRole}
+              currentUid={currentUser.uid}
+              defaultYear={defaultAcademicYear}
+              academicYearLabel={academicYearLabel}
+              penggalLabel={selectedPenggal === 'all' ? undefined : penggalLabel}
+              storageMode={unitBundle.storageMode}
+              hasPendingLocalRows={unitBundle.hasPendingLocalRows}
+              localRowCount={unitBundle.localRowCount}
+              onCreate={(data) => handleCreateUnit('takwim', data, 'Aktiviti takwim ditambah.')}
+              onUpdate={(id, data) =>
+                handleUpdateUnit('takwim', id, data, 'Aktiviti takwim dikemas kini.')
+              }
+              onDelete={(id, label) =>
+                handleDeleteUnit('takwim', id, label, 'Aktiviti takwim dipadam.')
+              }
+              onLoadTemplate={(rows) => handleBatchUnit('takwim', rows, 'takwim')}
+              onEditProgram={(prog) =>
+                openEditModal('program', prog as unknown as Record<string, unknown>)
+              }
+              onSyncLocal={handleSyncLocalUnit}
+              onRefresh={refreshUnitBundle}
+            />
+          )}
+
+          {activeModule === 'rpt' && (
+            <RptView
+              items={filteredRpt}
+              loading={dataLoading}
+              userRole={effectiveRole}
+              currentUid={currentUser.uid}
+              defaultYear={defaultAcademicYear}
+              defaultPenggal={defaultPenggal}
+              academicYearLabel={academicYearLabel}
+              penggalLabel={selectedPenggal === 'all' ? undefined : penggalLabel}
+              storageMode={unitBundle.storageMode}
+              hasPendingLocalRows={unitBundle.hasPendingLocalRows}
+              localRowCount={unitBundle.localRowCount}
+              onCreate={(data) => handleCreateUnit('rpt', data, 'Minggu RPT ditambah.')}
+              onUpdate={(id, data) =>
+                handleUpdateUnit('rpt', id, data, 'Rekod RPT dikemas kini.')
+              }
+              onDelete={(id, label) => handleDeleteUnit('rpt', id, label, 'Rekod RPT dipadam.')}
+              onLoadTemplate={(rows) => handleBatchUnit('rpt', rows, 'RPT')}
+              onSyncLocal={handleSyncLocalUnit}
+              onRefresh={refreshUnitBundle}
+            />
+          )}
+
+          {activeModule === 'sukatan' && (
+            <SukatanPelajaranView
+              topics={filteredSukatan}
+              dokumen={filteredSukatanDokumen}
+              loading={dataLoading}
+              userRole={effectiveRole}
+              currentUid={currentUser.uid}
+              defaultYear={defaultAcademicYear}
+              academicYearLabel={academicYearLabel}
+              storageMode={unitBundle.storageMode}
+              hasPendingLocalRows={unitBundle.hasPendingLocalRows}
+              localRowCount={unitBundle.localRowCount}
+              onCreateTopic={(data) => handleCreateUnit('sukatan', data, 'Topik sukatan ditambah.')}
+              onUpdateTopic={(id, data) =>
+                handleUpdateUnit('sukatan', id, data, 'Liputan sukatan dikemas kini.')
+              }
+              onDeleteTopic={(id, label) =>
+                handleDeleteUnit('sukatan', id, label, 'Topik sukatan dipadam.')
+              }
+              onLoadTemplate={(rows) => handleBatchUnit('sukatan', rows, 'topik sukatan')}
+              onCreateDokumen={(data) =>
+                handleCreateUnit('sukatan_dokumen', data, 'Pautan dokumen rasmi disimpan.')
+              }
+              onDeleteDokumen={(id, label) =>
+                handleDeleteUnit('sukatan_dokumen', id, label, 'Pautan dokumen dipadam.')
+              }
+              onSyncLocal={handleSyncLocalUnit}
+              onRefresh={refreshUnitBundle}
+            />
+          )}
+
+          {activeModule === 'carta' && (
+            <CartaOrganisasiView
+              nodes={filteredCarta}
+              guruList={filteredGuru}
+              loading={dataLoading}
+              userRole={effectiveRole}
+              currentUid={currentUser.uid}
+              defaultYear={defaultAcademicYear}
+              academicYearLabel={academicYearLabel}
+              storageMode={unitBundle.storageMode}
+              hasPendingLocalRows={unitBundle.hasPendingLocalRows}
+              localRowCount={unitBundle.localRowCount}
+              onCreate={(data) => handleCreateUnit('carta', data, 'Jawatan carta ditambah.')}
+              onUpdate={(id, data) =>
+                handleUpdateUnit('carta', id, data, 'Jawatan carta dikemas kini.')
+              }
+              onDelete={(id, label) =>
+                handleDeleteUnit('carta', id, label, 'Jawatan carta dipadam.')
+              }
+              onLoadTemplate={(rows) => handleBatchUnit('carta', rows, 'jawatan carta')}
+              onSyncLocal={handleSyncLocalUnit}
+              onRefresh={refreshUnitBundle}
+            />
+          )}
+
+          {activeModule === 'strategik' && (
+            <PelanStrategikView
+              items={filteredStrategik}
+              swotItems={filteredSwot}
+              murid={filteredMurid}
+              programs={filteredProgram}
+              loading={dataLoading}
+              userRole={effectiveRole}
+              currentUid={currentUser.uid}
+              defaultYear={defaultAcademicYear}
+              academicYearLabel={academicYearLabel}
+              storageMode={unitBundle.storageMode}
+              hasPendingLocalRows={unitBundle.hasPendingLocalRows}
+              localRowCount={unitBundle.localRowCount}
+              onCreateStrategik={(data) =>
+                handleCreateUnit('strategik', data, 'Inisiatif strategik ditambah.')
+              }
+              onUpdateStrategik={(id, data) =>
+                handleUpdateUnit('strategik', id, data, 'Inisiatif strategik dikemas kini.')
+              }
+              onDeleteStrategik={(id, label) =>
+                handleDeleteUnit('strategik', id, label, 'Inisiatif strategik dipadam.')
+              }
+              onLoadStrategikTemplate={(rows) =>
+                handleBatchUnit('strategik', rows, 'pelan strategik')
+              }
+              onCreateSwot={(data) => handleCreateUnit('swot', data, 'Faktor SWOT ditambah.')}
+              onUpdateSwot={(id, data) =>
+                handleUpdateUnit('swot', id, data, 'Faktor SWOT dikemas kini.')
+              }
+              onDeleteSwot={(id, label) =>
+                handleDeleteUnit('swot', id, label, 'Faktor SWOT dipadam.')
+              }
+              onLoadSwotTemplate={(rows) => handleBatchUnit('swot', rows, 'SWOT')}
+              onSyncLocal={handleSyncLocalUnit}
+              onRefresh={refreshUnitBundle}
             />
           )}
 

@@ -131,6 +131,28 @@ CREATE TABLE IF NOT EXISTS public.aktiviti_log (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- 7. Jadual Rekod Pengurusan Unit (Takwim, RPT, Sukatan Pelajaran, Carta Organisasi, Pelan Strategik & SWOT)
+CREATE TABLE IF NOT EXISTS public.rekod_pengurusan (
+  id text PRIMARY KEY CHECK (char_length(id) BETWEEN 1 AND 128 AND id ~ '^[a-zA-Z0-9_\-]+$'),
+  jenis text NOT NULL CHECK (
+    jenis IN ('takwim', 'rpt', 'sukatan', 'sukatan_dokumen', 'carta', 'strategik', 'swot')
+  ),
+  tajuk text NOT NULL CHECK (char_length(tajuk) BETWEEN 1 AND 250),
+  penggal text NOT NULL DEFAULT 'Sepanjang Tahun' CHECK (
+    penggal IN ('Penggal 1', 'Penggal 2', 'Penggal 3', 'Sepanjang Tahun')
+  ),
+  status text NOT NULL DEFAULT '' CHECK (char_length(status) <= 60),
+  turutan integer NOT NULL DEFAULT 0 CHECK (turutan BETWEEN 0 AND 10000),
+  payload jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (pg_column_size(payload) <= 32768),
+  tahun_akademik integer NOT NULL CHECK (tahun_akademik BETWEEN 2020 AND 2035),
+  school_code text NOT NULL DEFAULT 'SMK_SALAPING' CHECK (school_code = 'SMK_SALAPING'),
+  is_sample boolean NOT NULL DEFAULT false,
+  created_by uuid NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,
+  created_by_name text NOT NULL CHECK (char_length(created_by_name) BETWEEN 1 AND 120),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
 -- Indeks prestasi untuk tapisan sekolah, tahun akademik dan penggal STPM
 CREATE INDEX IF NOT EXISTS idx_murid_school_year ON public.murid (school_code, tahun_akademik);
 CREATE INDEX IF NOT EXISTS idx_murid_school_year_penggal ON public.murid (school_code, tahun_akademik, penggal);
@@ -138,6 +160,7 @@ CREATE INDEX IF NOT EXISTS idx_guru_school_year ON public.guru (school_code, tah
 CREATE INDEX IF NOT EXISTS idx_program_school_year ON public.program (school_code, tahun_akademik);
 CREATE INDEX IF NOT EXISTS idx_kewangan_school_year ON public.kewangan (school_code, tahun_akademik);
 CREATE INDEX IF NOT EXISTS idx_aktiviti_log_school_created ON public.aktiviti_log (school_code, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_rekod_pengurusan_school_jenis ON public.rekod_pengurusan (school_code, jenis, tahun_akademik, turutan);
 
 -- ============================================================================
 -- Fungsi Pembantu Keselamatan (Mana-mana E-mel Sah + Admin Utama Pemilik)
@@ -350,6 +373,11 @@ CREATE TRIGGER trg_kewangan_audit
   BEFORE UPDATE ON public.kewangan
   FOR EACH ROW EXECUTE FUNCTION public.protect_audit_columns();
 
+DROP TRIGGER IF EXISTS trg_rekod_pengurusan_audit ON public.rekod_pengurusan;
+CREATE TRIGGER trg_rekod_pengurusan_audit
+  BEFORE UPDATE ON public.rekod_pengurusan
+  FOR EACH ROW EXECUTE FUNCTION public.protect_audit_columns();
+
 -- ============================================================================
 -- Aktifkan Row Level Security (RLS) — Sekat Semua Secara Lalai
 -- ============================================================================
@@ -360,6 +388,7 @@ ALTER TABLE public.guru ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.program ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.kewangan ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.aktiviti_log ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.rekod_pengurusan ENABLE ROW LEVEL SECURITY;
 
 -- Polisi: profiles
 DROP POLICY IF EXISTS profiles_select ON public.profiles;
@@ -566,14 +595,49 @@ CREATE POLICY aktiviti_log_delete ON public.aktiviti_log
   FOR DELETE TO authenticated
   USING (school_code = 'SMK_SALAPING' AND public.is_admin());
 
+-- Polisi: rekod_pengurusan (Takwim, RPT, Sukatan, Carta Organisasi, Pelan Strategik & SWOT)
+DROP POLICY IF EXISTS rekod_pengurusan_select ON public.rekod_pengurusan;
+CREATE POLICY rekod_pengurusan_select ON public.rekod_pengurusan
+  FOR SELECT TO authenticated
+  USING (school_code = 'SMK_SALAPING' AND public.is_panitia_member());
+
+DROP POLICY IF EXISTS rekod_pengurusan_insert ON public.rekod_pengurusan;
+CREATE POLICY rekod_pengurusan_insert ON public.rekod_pengurusan
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    school_code = 'SMK_SALAPING'
+    AND created_by = auth.uid()
+    AND (public.is_admin() OR public.is_guru())
+  );
+
+DROP POLICY IF EXISTS rekod_pengurusan_update ON public.rekod_pengurusan;
+CREATE POLICY rekod_pengurusan_update ON public.rekod_pengurusan
+  FOR UPDATE TO authenticated
+  USING (
+    school_code = 'SMK_SALAPING'
+    AND (public.is_admin() OR (public.is_guru() AND created_by = auth.uid()))
+  )
+  WITH CHECK (
+    school_code = 'SMK_SALAPING'
+    AND (public.is_admin() OR (public.is_guru() AND created_by = auth.uid()))
+  );
+
+DROP POLICY IF EXISTS rekod_pengurusan_delete ON public.rekod_pengurusan;
+CREATE POLICY rekod_pengurusan_delete ON public.rekod_pengurusan
+  FOR DELETE TO authenticated
+  USING (
+    school_code = 'SMK_SALAPING'
+    AND (public.is_admin() OR (public.is_guru() AND created_by = auth.uid()))
+  );
+
 -- ============================================================================
 -- Kebenaran Peringkat Peranan PostgreSQL (GRANT minimum; sekat anon sepenuhnya)
 -- ============================================================================
 GRANT USAGE ON SCHEMA public TO authenticated;
 
-REVOKE ALL ON public.profiles, public.murid, public.guru, public.program, public.kewangan, public.aktiviti_log FROM anon, public;
+REVOKE ALL ON public.profiles, public.murid, public.guru, public.program, public.kewangan, public.aktiviti_log, public.rekod_pengurusan FROM anon, public;
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.profiles, public.murid, public.guru, public.program, public.kewangan TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.profiles, public.murid, public.guru, public.program, public.kewangan, public.rekod_pengurusan TO authenticated;
 GRANT SELECT, INSERT, DELETE ON public.aktiviti_log TO authenticated;
 
 GRANT EXECUTE ON FUNCTION
@@ -593,7 +657,7 @@ DO $$
 DECLARE
   tbl text;
 BEGIN
-  FOREACH tbl IN ARRAY ARRAY['profiles', 'murid', 'guru', 'program', 'kewangan', 'aktiviti_log']
+  FOREACH tbl IN ARRAY ARRAY['profiles', 'murid', 'guru', 'program', 'kewangan', 'aktiviti_log', 'rekod_pengurusan']
   LOOP
     IF NOT EXISTS (
       SELECT 1
