@@ -507,7 +507,7 @@ export function RingkasanView({
         <SpotlightCard
           tone="magenta"
           delay={0.06}
-          onClick={() => onNavigate('murid')}
+          onClick={() => onNavigate('analisis')}
           className="p-5 hover:border-fuchsia-400/80 dark:hover:border-fuchsia-500/70 group"
         >
           <div className="flex items-center justify-between">

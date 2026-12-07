@@ -1,6 +1,13 @@
 export type UserRole = 'admin' | 'guru' | 'lihat';
 
-export type ModuleId = 'ringkasan' | 'murid' | 'guru' | 'program' | 'kewangan' | 'pengguna';
+export type ModuleId =
+  | 'ringkasan'
+  | 'murid'
+  | 'analisis'
+  | 'guru'
+  | 'program'
+  | 'kewangan'
+  | 'pengguna';
 
 export const SCHOOL_CODE = 'SMK_SALAPING' as const;
 export const BOOTSTRAP_ADMIN_EMAIL = 'frachel16x@gmail.com';

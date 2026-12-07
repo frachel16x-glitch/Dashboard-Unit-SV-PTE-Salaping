@@ -4,6 +4,7 @@ import type { Session } from '@supabase/supabase-js';
 import {
   ArrowDownRight,
   ArrowUpRight,
+  BarChart3,
   CalendarClock,
   CheckCircle2,
   Clock,
@@ -23,6 +24,7 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
+import { AnalisisMarkahView } from './components/AnalisisMarkahView';
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
 import { CsvImportModal } from './components/CsvImportModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -92,6 +94,7 @@ import {
 const NAV_ITEMS: { id: ModuleId; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'ringkasan', label: 'Ringkasan', icon: LayoutDashboard },
   { id: 'murid', label: 'Pelajar', icon: GraduationCap },
+  { id: 'analisis', label: 'Analisis Markah', icon: BarChart3 },
   { id: 'guru', label: 'Guru', icon: Users },
   { id: 'program', label: 'Program', icon: CalendarClock },
   { id: 'kewangan', label: 'Kewangan', icon: Wallet },
@@ -1311,6 +1314,21 @@ function DashboardApp() {
                 }
                 return String(item[key] ?? '-');
               }}
+            />
+          )}
+
+          {activeModule === 'analisis' && (
+            <AnalisisMarkahView
+              murid={filteredMurid}
+              loading={dataLoading}
+              userRole={effectiveRole}
+              currentUid={currentUser.uid}
+              academicYearLabel={academicYearLabel}
+              penggalLabel={selectedPenggal === 'all' ? undefined : penggalLabel}
+              onEditMurid={(item) =>
+                openEditModal('murid', item as unknown as Record<string, unknown>)
+              }
+              onAddMurid={() => openAddModal('murid')}
             />
           )}
 
